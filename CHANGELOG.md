@@ -1,5 +1,9 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.1.8 (paideia-os#2740)
+
+- `src/tool_ident.pdx`: `PDX_TOOL_NAME`/`PDX_TOOL_VERSION`, which libpdx-argv's version backend needs to link.
+
 ## 1.1.7 — 2026-10-11 (PFS-13 / paideia-os#2731: `sys_dek_seal` seal-hop closes GAP #P2)
 
 **Patch bump — closes the plaintext-DEK-in-.bss gap on the
