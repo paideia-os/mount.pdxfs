@@ -370,7 +370,7 @@ module Main = structure {
         call mint_wire_invoke;
 
         cmp rax, 0;                          // MW_OK
-        je mount_main_mount_op;
+        je mount_main_passphrase;
 
         cmp rax, 1;                          // MW_ERR_NO_ELEVATE
         je mount_main_m22_no_elevate;
@@ -460,7 +460,7 @@ module Main = structure {
         call volume_cap_resolve;
 
         cmp rax, 0;                          // VC_OK
-        je mount_main_mount_op;
+        je mount_main_passphrase;
 
         cmp rax, 1;                          // VC_ERR_BAD_URI
         je mount_main_bad_volume_cap;
@@ -493,6 +493,37 @@ module Main = structure {
         mov rsi, 3;                          // exit_status = 3
         call mount_audit_commit;
 
+        mov rdi, 3;
+        jmp mount_main_exit;
+
+      mount_main_passphrase:
+        // --passphrase-fd: the passphrase is read and wiped, but KEK derivation runs in no
+        // ring-3 tool image (design/pdxfs/kek-derivation-home.md), so the mount stops here.
+        mov rax, rbx;
+        and rax, 0x80;                       // Argv::PA_FLAG_PASSPHRASE_FD_SET
+        cmp rax, 0;
+        je mount_main_mount_op;
+        lea r14, [rip + mount_argv_out];
+        mov rdi, [r14 + 32];                 // Argv::PA_OFF_PASSPHRASE_FD
+        lea rsi, [rip + mount_pw_len];
+        call passphrase_wire_read;           // src/passphrase_wire.pdx
+        mov r14, 24;                         // MR_RESULT_KDF_UNAVAILABLE
+        cmp rax, 0;                          // PassphraseWire::PW_OK
+        je mount_main_pw_wipe;
+        mov r14, 25;                         // MR_RESULT_PASSPHRASE_READ_FAILED
+      mount_main_pw_wipe:
+        lea rdi, [rip + mount_pw_passphrase_scratch];
+        mov rsi, 256;                        // PassphraseWire::PW_PASSPHRASE_MAX_LEN
+        call passphrase_wire_wipe;
+        mov rdi, r15;
+        mov rsi, r12;
+        mov rdx, rbx;
+        mov rcx, r14;
+        xor r8, r8;                          // mount_id unused
+        call mount_pipe_emit_result;
+        mov rdi, r13;                        // audit_id
+        mov rsi, 3;                          // exit_status = 3
+        call mount_audit_commit;
         mov rdi, 3;
         jmp mount_main_exit;
 

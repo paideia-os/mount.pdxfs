@@ -73,8 +73,8 @@
 #   ordinal for any of them yet):
 #     - KIND_VOLUME_SNAPSHOT (libpdx-volume-side ordinal 0x1A1, no
 #       kernel-side match; snapshot_wire.pdx refuses SNAPSHOT_NOT_IMPL)
-#     - KIND_DEK (aspirational; passphrase_wire.pdx unwraps into
-#       private .bss scratch, no cap-install path)
+#     - KIND_DEK (the volume-key service seals it; mount.pdxfs only
+#       reads and wipes the passphrase, paideia-os kek-derivation-home.md)
 #     - KIND_PDXFS_QUOTA (aspirational; quota_wire.pdx's install
 #       helper is a documented no-op stub)
 #   These will be added to this decl once their kernel-side ordinals

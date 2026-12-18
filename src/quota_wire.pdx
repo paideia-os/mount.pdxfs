@@ -73,8 +73,8 @@ module QuotaWire = structure {
   pub let QW_D_OFF_QUOTA_TABLE_BCOUNT : u64 = 168
   pub let QW_D_OFF_QUOTA_FLAGS        : u64 = 176
 
-  // --- PDXB_FLAG_HAS_QUOTA bit (superblock flags, bit 0). --------------
-  pub let QW_SB_FLAG_HAS_QUOTA        : u64 = 0x1
+  // --- PDXB_FLAG_HAS_QUOTA bit (superblock flags, bit 3). --------------
+  pub let QW_SB_FLAG_HAS_QUOTA        : u64 = 0x8
 
   // --- Quota-flags bits (from libpdx-volume/src/pdxb_quota.pdx). -------
   pub let QW_QUOTA_ENFORCE_HARD       : u64 = 0x1
@@ -93,10 +93,11 @@ module QuotaWire = structure {
   pub let quota_wire_sb_has_quota : (u64) -> u64 !{mem} @{} =
     fn (sb_ptr: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "mount.pdxfs.M6-005 (#24B, #21): quota_wire_sb_has_quota entry point. call pdxb_sb_get_flags with rdi unchanged; rax = flags word. and rax,1 (QW_SB_FLAG_HAS_QUOTA, small imm); ret. Pure call-through, no push/pop. No `add reg,[mem]`; no `test`. Labels: none.",
+      justification: "mount.pdxfs.M6-005 (#24B, #21): quota_wire_sb_has_quota entry point. call pdxb_sb_get_flags with rdi unchanged; rax = flags word. and rax,8 (QW_SB_FLAG_HAS_QUOTA); shr rax,3 so the result stays 0/1; ret. Pure call-through, no push/pop. No `add reg,[mem]`; no `test`. Labels: none.",
       block: {
         call pdxb_sb_get_flags;
-        and rax, 0x1;                        // QW_SB_FLAG_HAS_QUOTA
+        and rax, 0x8;                        // QW_SB_FLAG_HAS_QUOTA
+        shr rax, 3;
         ret;
       }
     }

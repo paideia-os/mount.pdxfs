@@ -1,5 +1,12 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.2.0 (paideia-os#2579)
+
+- `--passphrase-fd`: the passphrase is read, wiped, and the mount stops before `sys_mount` with `KDF_UNAVAILABLE` (24), or `PASSPHRASE_READ_FAILED` (25), exit 3. KEK derivation belongs to the volume-key service (paideia-os `design/pdxfs/kek-derivation-home.md`).
+- `passphrase_wire.pdx` keeps only read and wipe; `passphrase_wire_unlock` and its KEK/DEK scratch are gone, so Argon2id stays out of the image.
+- `QW_SB_FLAG_HAS_QUOTA` is 0x08, after libpdx-volume 1.3.0 moved the bit off the kernel's clean-unmount bit.
+- Tests are L1 (`tools/host-test.sh --gated mount.pdxfs`). Removed `test_happy_mnt` and `test_elevate_timeout` (they issued sys_mount, or asserted a broker that is never seeded); added `test_passphrase_fd`.
+
 ## 1.1.8 (paideia-os#2740)
 
 - `src/tool_ident.pdx`: `PDX_TOOL_NAME`/`PDX_TOOL_VERSION`, which libpdx-argv's version backend needs to link.

@@ -1,0 +1,83 @@
+// --passphrase-fd parses into the flag and fd slot; an unreadable fd is PW_ERR_READ_FAILED;
+// the wipe zeroes the scratch. Returns 0 or the failing case.
+
+module TestPassphraseFd = structure {
+
+  pub let tpf_argv_str0 : [u8; 12] = "mount.pdxfs\0"
+  pub let tpf_argv_str1 : [u8; 16] = "--passphrase-fd\0"
+  pub let tpf_argv_str2 : [u8; 2]  = "5\0"
+  pub let tpf_argv_str3 : [u8; 15] = "cap:volume:0x7\0"
+  pub let tpf_argv_str4 : [u8; 7]  = "/mnt/z\0"
+
+  pub let mut tpf_argv_vec : [u64; 5] = uninit @align(8)
+  pub let mut tpf_parsed   : [u8; 48] = uninit @align(8)
+  pub let mut tpf_len      : u64 = uninit @align(8)
+
+  pub let test_passphrase_fd : () -> u64 !{mem, sysreg} @{fs} =
+    fn () -> unsafe {
+      effects: {mem, sysreg}, capabilities: {fs},
+      justification: "The only syscall is a read on fd -1, which fails the same way on the host and in the OS.",
+      block: {
+        push rbx;
+        lea r11, [rip + tpf_argv_vec];
+        lea rax, [rip + tpf_argv_str0];
+        mov [r11 + 0], rax;
+        lea rax, [rip + tpf_argv_str1];
+        mov [r11 + 8], rax;
+        lea rax, [rip + tpf_argv_str2];
+        mov [r11 + 16], rax;
+        lea rax, [rip + tpf_argv_str3];
+        mov [r11 + 24], rax;
+        lea rax, [rip + tpf_argv_str4];
+        mov [r11 + 32], rax;
+
+        mov rbx, 1;
+        mov rdi, 5;
+        lea rsi, [rip + tpf_argv_vec];
+        lea rdx, [rip + tpf_parsed];
+        call argv_parse;
+        cmp rax, 0;
+        jne tpf_fail;
+
+        mov rbx, 2;
+        lea r11, [rip + tpf_parsed];
+        mov rax, [r11 + 0];
+        and rax, 0x80;                   // Argv::PA_FLAG_PASSPHRASE_FD_SET
+        cmp rax, 0x80;
+        jne tpf_fail;
+        mov rax, [r11 + 32];             // Argv::PA_OFF_PASSPHRASE_FD
+        cmp rax, 5;
+        jne tpf_fail;
+
+        mov rbx, 3;
+        mov rdi, 0xFFFFFFFFFFFFFFFF;     // no such fd
+        lea rsi, [rip + tpf_len];
+        call passphrase_wire_read;
+        cmp rax, 1;                      // PW_ERR_READ_FAILED
+        jne tpf_fail;
+
+        mov rbx, 4;
+        lea r10, [rip + mount_pw_passphrase_scratch];
+        mov rax, 0x4141414141414141;
+        mov [r10 + 0], rax;
+        mov [r10 + 248], rax;
+        lea rdi, [rip + mount_pw_passphrase_scratch];
+        mov rsi, 256;
+        call passphrase_wire_wipe;
+        lea r10, [rip + mount_pw_passphrase_scratch];
+        mov rax, [r10 + 0];
+        mov rcx, [r10 + 248];
+        or rax, rcx;
+        cmp rax, 0;
+        jne tpf_fail;
+
+        xor rax, rax;
+        pop rbx;
+        ret;
+      tpf_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+}

@@ -4,7 +4,11 @@
 **Current milestone:** M6 (libpdx-volume v1.1 API adoption) — **landed**;
 PFS-10 end-to-end `sys_mount` ABI adoption (paideia-os#2577) —
 **landed** at v1.1.5
-**Version:** 1.1.5 (PFS-10 / paideia-os#2577: adopt frozen path-based
+**Version:** 1.2.0 (PFS-12 / paideia-os#2579: `--passphrase-fd` read + wipe, refused at the KDF boundary as KDF_UNAVAILABLE; see CHANGELOG)
+
+- Open: the volume-key service (paideia-os design/pdxfs/kek-derivation-home.md) replaces the refusal.
+
+**Previous:** 1.1.5 (PFS-10 / paideia-os#2577: adopt frozen path-based
 `sys_mount` ABI + real `PMT_OP_APPEND_ROW` end-to-end — closes the
 three "KERNEL GAP #1/#2/#3" bullets `src/mount_op.pdx` carried since
 M2-002)

@@ -193,6 +193,9 @@ module MountRecord = structure {
   //     VOL_DECODE_BAD). The emit happens BEFORE sys_mount, so there
   //     is no kernel errno to pair with it.
   pub let MR_RESULT_DEV_RESOLVER_FAILED : u64 = 23
+  // --passphrase-fd: KEK derivation has no home in this image (kek-derivation-home.md).
+  pub let MR_RESULT_KDF_UNAVAILABLE     : u64 = 24
+  pub let MR_RESULT_PASSPHRASE_READ_FAILED : u64 = 25
 
   pub let mr_lit_result_code     : [u8; 16] = ", result_code: \0"
   pub let mr_lit_result_code_len : u64 = 15
@@ -275,6 +278,8 @@ module MountRecord = structure {
   //     Length verified: len("DEV_RESOLVER_FAILED") == 19.
   pub let mr_lit_result_dev_resolver     : [u8; 20] = "DEV_RESOLVER_FAILED\0"
   pub let mr_lit_result_dev_resolver_len : u64 = 19
+  pub let mr_lit_result_kdf_unavailable : [u8; 16] = "KDF_UNAVAILABLE\0"
+  pub let mr_lit_result_pw_read_failed  : [u8; 23] = "PASSPHRASE_READ_FAILED\0"
 
   pub let mr_lit_mount_id     : [u8; 13] = ", mount_id: \0"
   pub let mr_lit_mount_id_len : u64 = 12
@@ -707,7 +712,21 @@ module MountRecord = structure {
         je mount_mr_er_lit_mint_failed;
         cmp r14, 23;                        // MR_RESULT_DEV_RESOLVER_FAILED (PFS-11 #2578 v1.1.6)
         je mount_mr_er_lit_dev_resolver;
+        cmp r14, 24;                        // MR_RESULT_KDF_UNAVAILABLE
+        je mount_mr_er_lit_kdf_unavailable;
+        cmp r14, 25;                        // MR_RESULT_PASSPHRASE_READ_FAILED
+        je mount_mr_er_lit_pw_read_failed;
         jmp mount_mr_er_lit_kernel_error;   // MR_RESULT_KERNEL_ERROR (3) or unrecognised
+
+      mount_mr_er_lit_kdf_unavailable:
+        lea rsi, [rip + mr_lit_result_kdf_unavailable];
+        mov rdx, 15;
+        jmp mount_mr_er_lit_write;
+
+      mount_mr_er_lit_pw_read_failed:
+        lea rsi, [rip + mr_lit_result_pw_read_failed];
+        mov rdx, 22;
+        jmp mount_mr_er_lit_write;
 
       mount_mr_er_lit_dry_run:
         lea rsi, [rip + mr_lit_result_dry_run];
