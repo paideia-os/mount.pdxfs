@@ -10,7 +10,7 @@
 // role is TWO-FOLD:
 //
 //   (1) At mount time, if the volume's superblock has PDXB_FLAG_HAS_QUOTA
-//       set (bit 0 of pdxb_sb_get_flags), read the quota-table anchor
+//       set (bit 3 of pdxb_sb_get_flags), read the quota-table anchor
 //       (quota_table_lba + quota_table_bcount from the superblock's
 //       _reserved region at +160/+168) and install a KIND_PDXFS_QUOTA
 //       cap kernel-side so the FS layer can consult it on every write.
@@ -86,7 +86,7 @@ module QuotaWire = structure {
   //   rdi = sb_ptr  (decoded superblock summary; consumers must have
   //                   already parsed via pdxb_parse_superblock)
   //
-  // Reads pdxb_sb_get_flags(sb_ptr) and masks bit 0. Adopting the
+  // Reads pdxb_sb_get_flags(sb_ptr) and masks bit 3. Adopting the
   // v1.1 accessor API rather than reading the flags offset directly,
   // per libpdx-volume#18. Pure passthrough at the wire level.
   // ==========================================================================

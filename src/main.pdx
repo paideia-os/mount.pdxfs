@@ -387,6 +387,11 @@ module Main = structure {
         // (slot > 256 or kind-zero), or op surface disallowed
         // (INVOKE_UNSUPPORTED). The elevate broker never got called;
         // emit MR_RESULT_DEV_RESOLVER_FAILED (23) and exit 3.
+        // A missing elevate cap is the more basic refusal: report it first.
+        mov rdi, r14;                        // mpc_class
+        call mint_wire_elevate_slot_for_tier;
+        cmp rax, 0;
+        je mount_main_m22_no_elevate;
         mov rdi, r15;
         mov rsi, r12;
         mov rdx, rbx;

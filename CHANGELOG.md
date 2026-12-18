@@ -7,6 +7,8 @@
 - `QW_SB_FLAG_HAS_QUOTA` is 0x08, after libpdx-volume 1.3.0 moved the bit off the kernel's clean-unmount bit.
 - Tests are L1 (`tools/host-test.sh --gated mount.pdxfs`). Removed `test_happy_mnt` and `test_elevate_timeout` (they issued sys_mount, or asserted a broker that is never seeded); added `test_passphrase_fd`.
 
+- A system-tier mount with no elevate cap reports `NO_ELEVATE` even when the device slot cannot be resolved (the cap check is the more basic refusal).
+
 ## 1.1.8 (paideia-os#2740)
 
 - `src/tool_ident.pdx`: `PDX_TOOL_NAME`/`PDX_TOOL_VERSION`, which libpdx-argv's version backend needs to link.
