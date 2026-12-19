@@ -1,5 +1,11 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.4.0 (paideia-os#2579)
+
+- `sys_mount`'s dev_path is `cap:volume:0x<HHHH>`, the narrowed KIND_VOLUME slot (paideia-os `design/pdxfs/sys-mount-abi.md` §2.8). The `/dev/pdxvol<H>` form, which carried a device slot's low nibble, is gone, and so is the `VOL_OP_QUERY_DEVICE_SLOT` call before the mount.
+- A slot that does not fit four hex digits is `DEV_RESOLVER_FAILED` (23), before any syscall.
+- A successful mount is bound at the mount point by the kernel, so files under it are served from the volume.
+
 ## 1.3.0 (paideia-os#2579)
 
 - `--passphrase-fd` unlocks through keyd (paideia-os `design/pdxfs/keyd-protocol.md`): the passphrase and the volume's key slot go to keyd, which seals K_blk against the volume cap, and the mount goes on to `sys_mount`. No KDF or key byte enters this image.

@@ -56,39 +56,13 @@
 // which is >> 8 unsigned.
 //
 // ==========================================================================
-// Dev-path construction (PFS-11: real VOL_OP_QUERY_DEVICE_SLOT
-// wire-through; the PFS-10 `& 0xF` modulo-16 stop-gap is RETIRED)
+// Dev-path construction (paideia-os#2579)
 // ==========================================================================
 //
-// §2.8 of the frozen ABI defines the dev_path syntactic shape for
-// backend_id = 5 (pdxfs_block):
-//
-//   /dev/pdxvol<H>    12 bytes, H = one hex digit '0'..'9' | 'a'..'f'
-//                     encoding the volume's backing device slot in
-//                     [0..16).
-//
-// PFS-11 (paideia-os#2578) closes the PFS-10 stop-gap: instead of
-// `narrowed_volume_slot & 0xF` (a naive modulo-16 on the user-space
-// cap-table SLOT number -- not the backing device_slot the frozen ABI
-// semantically encodes, see design/pdxfs/sys-mount-abi.md §2.8),
-// `mount_op_invoke` now issues `cap_invoke(narrowed_volume_slot,
-// VOL_OP_QUERY_DEVICE_SLOT = 0)` via `VolumeDeviceSlot::volume_device_
-// slot_query` (src/volume_device_slot.pdx) to resolve the real backing
-// device_slot kernel-side (`volume_row_device_slot` returns header bits
-// [39:24], a 16-bit field). That device_slot is what gets spliced in as
-// the hex nibble. A refusal from the resolver (one of the four VDS_ERR_*
-// sentinels, all sitting far above 0xFFFF) surfaces as `MOUNT_OP_ERR_
-// RESOLVER` through this file's own return-code vocabulary, distinct
-// from a sys_mount kernel-side refusal, so main.pdx can emit a dedicated
-// result_code (MR_RESULT_DEV_RESOLVER_FAILED, 23).
-//
-// `mount_op_build_dev_path` keeps its `& 0xF` operation on the input,
-// but the input is now the already-16-bit-bounded device_slot answer,
-// not a cap-table slot: a device_slot outside [0..16) is a kernel-side
-// invariant violation (`_volume_table` is 16 rows tops; a mint lands
-// device_slot = row_id in that same range), not a user-space nibble
-// collision. The `& 0xF` is now defence-in-depth, not a semantic
-// narrowing.
+// For backend_id = 5 the dev_path names the KIND_VOLUME cap this tool
+// holds: "cap:volume:0x" + the narrowed slot as 4 hex digits, 17 bytes
+// (design/pdxfs/sys-mount-abi.md §2.8). The kernel checks the cap and
+// takes the volume row from it; no device slot crosses the boundary.
 //
 // ==========================================================================
 // Encoder-pitfall discipline
@@ -112,11 +86,7 @@ module MountOp = structure {
   // --- mount_op_invoke status codes. -------------------------------------
   pub let MOUNT_OP_OK           : u64 = 0
   pub let MOUNT_OP_ERR_KERNEL   : u64 = 1
-  // PFS-11 (#2578): VolumeDeviceSlot::volume_device_slot_query returned
-  // a VDS_ERR_* sentinel (R_VOL_INVOKE missing, dead row, bad handle,
-  // or the kind's op surface disallowed op 0). Distinct from a
-  // MOUNT_OP_ERR_KERNEL because sys_mount was never issued -- the
-  // caller cannot read a raw errno for this class of refusal.
+  // The slot does not fit the 4-digit dev path; sys_mount was never issued.
   pub let MOUNT_OP_ERR_RESOLVER : u64 = 2
 
   // --- SC+ syscall IDs used directly by this file. -----------------------
@@ -155,16 +125,12 @@ module MountOp = structure {
   //     literal with a comment. -----------------------------------------
   pub let MOUNT_OP_FLAG_DRY_RUN : u64 = 0x8
 
-  // --- Dev-path construction (frozen ABI §2.8). The 11-byte prefix is
-  //     ".rodata"; the 12-byte scratch is ".bss" and gets a per-call
-  //     splice of the hex nibble at [11]. 12 bytes total — the frozen
-  //     ABI consumes (ptr, len=12), no NUL terminator required.
-  //     ---------------------------------------------------------------
-  pub let mount_op_dev_prefix     : [u8; 12] = "/dev/pdxvol\0"
-  pub let MOUNT_OP_DEV_PATH_LEN   : u64 = 12
-  pub let MOUNT_OP_DEV_PREFIX_LEN : u64 = 11
+  // --- Dev-path construction (§Dev-path construction above). ------------
+  pub let mount_op_dev_prefix     : [u8; 13] = "cap:volume:0x"
+  pub let MOUNT_OP_DEV_PATH_LEN   : u64 = 17
+  pub let MOUNT_OP_DEV_PREFIX_LEN : u64 = 13
 
-  pub let mut mount_op_dev_path_scratch : [u8; 12] = uninit @align(8)
+  pub let mut mount_op_dev_path_scratch : [u8; 17] = uninit @align(8)
 
   // --- Mount-point length cap. Frozen ABI §2.4 accepts up to 256;
   //     the strlen loop below walks to the first NUL and refuses any
@@ -208,56 +174,48 @@ module MountOp = structure {
     }
 
   // ==========================================================================
-  // mount_op_build_dev_path(device_slot) -> ()
-  //
-  // Splices the fixed 11-byte "/dev/pdxvol" prefix into the 12-byte .bss
-  // scratch and writes a single hex digit at [11] derived from
-  // device_slot & 0xF.
-  //
-  //   rdi = device_slot  (the kernel-side volume's backing device slot,
-  //                       resolved by VolumeDeviceSlot::volume_device_
-  //                       slot_query; see §Dev-path construction header
-  //                       for why `& 0xF` is defence-in-depth now, not
-  //                       a semantic narrowing)
-  //
-  // Pure leaf. Register plan (all SysV caller-save):
-  //   rdi    = device_slot (held across the prefix copy loop)
-  //   rax,rcx = per-byte scratch
-  //   r10     = &mount_op_dev_prefix     (prefix source)
-  //   r11     = &mount_op_dev_path_scratch (destination)
-  //   r9      = cursor (0..11)
+  // mount_op_build_dev_path(volume_slot) -> (): "cap:volume:0x" and the
+  // slot's low 16 bits as 4 uppercase hex digits into the scratch.
   // ==========================================================================
   pub let mount_op_build_dev_path : (u64) -> () !{mem} @{} =
-    fn (device_slot: u64) -> unsafe {
+    fn (volume_slot: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "PFS-10 (paideia-os#2577) + PFS-11 (paideia-os#2578): mount_op_build_dev_path. Splice /dev/pdxvol prefix (11 bytes from mount_op_dev_prefix) into mount_op_dev_path_scratch[0..11], then compute hex digit = (device_slot & 0xF) formatted as ASCII at scratch[11]. PFS-11 (#2578) swaps the semantic input: was a cap-table SLOT narrowed to 4 bits (collision-prone), now the kernel-resolved DEVICE_SLOT from VOL_OP_QUERY_DEVICE_SLOT (16-bit, already in [0..16) by _volume_table invariant). The `& 0xF` stays as defence-in-depth. Pure leaf -- rax/rcx/rdi/r9/r10/r11 all SysV caller-save, no push/pop. Phase 1 (mount_op_bdp_copy): r9 walks 0..11, loading mount_op_dev_prefix[r9] into al (via `mov_b` into zeroed rax) and storing al into mount_op_dev_path_scratch[r9] with `mov [r11 + r9], al`. Phase 2: `mov rax, rdi; and rax, 0xF`; `cmp rax, 10; jl mount_op_bdp_digit`; `add rax, 0x57` (base 'a' - 10 = 0x61 - 10); `jmp mount_op_bdp_store`. mount_op_bdp_digit: `add rax, 0x30`. mount_op_bdp_store: `mov [r11 + 11], al`. No `add reg,[mem]` (every add operates on registers or an immediate). No `test`. No `imul`. Labels prefixed mount_op_bdp_.",
+      justification: "Uppercase, as the operator types the cap URI; the kernel accepts either case. Leaf: rax/rcx/r9/r10/r11 scratch.",
       block: {
         lea r10, [rip + mount_op_dev_prefix];
         lea r11, [rip + mount_op_dev_path_scratch];
         xor r9, r9;
 
       mount_op_bdp_copy:
-        cmp r9, 11;                          // MOUNT_OP_DEV_PREFIX_LEN
-        jge mount_op_bdp_tail;
+        cmp r9, 13;                          // MOUNT_OP_DEV_PREFIX_LEN
+        jge mount_op_bdp_hex_start;
         xor rax, rax;
         mov_b rax, [r10 + r9];
         mov [r11 + r9], al;
         add r9, 1;
         jmp mount_op_bdp_copy;
 
-      mount_op_bdp_tail:
-        mov rax, rdi;
+      mount_op_bdp_hex_start:
+        mov rcx, rdi;
+        mov r9, 16;                          // last digit, written first
+      mount_op_bdp_hex:
+        cmp r9, 13;
+        jl  mount_op_bdp_done;
+        mov rax, rcx;
         and rax, 0xF;
         cmp rax, 10;
-        jl mount_op_bdp_digit;
-        add rax, 0x57;                       // 'a' - 10 = 0x61 - 10 = 0x57
+        jl  mount_op_bdp_dec;
+        add rax, 0x37;                       // 'A' - 10
         jmp mount_op_bdp_store;
-
-      mount_op_bdp_digit:
+      mount_op_bdp_dec:
         add rax, 0x30;                       // '0'
-
       mount_op_bdp_store:
-        mov [r11 + 11], al;
+        mov [r11 + r9], al;
+        shr rcx, 4;
+        sub r9, 1;
+        jmp mount_op_bdp_hex;
+
+      mount_op_bdp_done:
         ret;
       }
     }
@@ -314,9 +272,8 @@ module MountOp = structure {
   // path-based ABI (design/pdxfs/sys-mount-abi.md §2). Caller-side
   // responsibilities:
   //
-  //   1. Build "/dev/pdxvol<H>" (12 bytes) from narrowed_volume_slot &
-  //      0xF (see §Dev-path construction above and the PFS-11 note on
-  //      the real VOL_OP_QUERY_DEVICE_SLOT wire-through).
+  //   1. Build the cap-URI dev_path from narrowed_volume_slot
+  //      (§Dev-path construction above).
   //   2. Compute mount_point_len via mount_op_strlen_bounded.
   //   3. Issue the syscall with the frozen register layout.
   //   4. On a plausible-looking success (rax < MOUNT_MAX=8), issue the
@@ -340,7 +297,7 @@ module MountOp = structure {
   pub let mount_op_invoke : (u64, u64, u64, u64, u64) -> u64 !{mem, sysreg} @{fs, cap} =
     fn (narrowed_volume_slot: u64) (mount_point_ptr: u64) (flags: u64) (out_mount_id_ptr: u64) (out_raw_errno_ptr: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs, cap},
-      justification: "mount.pdxfs.M2-002 (#5) + M3-004 (#10) + PFS-10 (paideia-os#2577) + PFS-11 (paideia-os#2578): mount_op_invoke entry point. SysV callee-save discipline: push rbx/r12/r13/r14/r15 (5 registers, 40 bytes) before repurposing any of them -- popped in reverse order immediately before every return. rbx=narrowed_volume_slot, r12=mount_point_ptr, r13=flags, r14=out_mount_id_ptr, r15=out_raw_errno_ptr; all survive the nested calls (volume_device_slot_query, mount_op_build_dev_path, mount_op_strlen_bounded, mount_op_append_row) and every `syscall` per amd64 fast-syscall callee-save convention (SYSCALL preserves callee-save registers; #743 info-leak hardening zeroes caller-save registers only, which is why r15 is staged out of the caller-save r8 it arrived in). Gate: `mov rax, r13; and rax, 0x8 (MOUNT_OP_FLAG_DRY_RUN); cmp rax, 0; jne mount_op_dry_run`. Dry-run arm: `xor rax,rax; mov [r14],rax; mov [r15],rax; xor rax,rax (MOUNT_OP_OK); jmp epilogue`. Real-mount arm: (0) PFS-11 (#2578) NEW: `mov rdi, rbx; call volume_device_slot_query` resolves the user-space KIND_VOLUME cap-slot to the kernel-side volume's backing device_slot via cap_invoke(VOL_OP_QUERY_DEVICE_SLOT); refusal (rax >= VDS_SLOT_MAX = 0x10000) -> `xor r10,r10; mov [r14],r10; mov [r15],r10; mov rax, 2 (MOUNT_OP_ERR_RESOLVER); jmp epilogue`. Live answer: device_slot in rax. (1) `mov rdi, rax; call mount_op_build_dev_path` splices /dev/pdxvol<H> into mount_op_dev_path_scratch via the frozen ABI's §2.8 mapping -- H is now the RESOLVED device_slot nibble, not a modulo-16 of the cap-table slot. (2) `mov rdi, r12; call mount_op_strlen_bounded` -> rax = mount_point_len (0..256), stashed into r10 for the syscall. (3) Issue `lea rdi, [rip+mount_op_dev_path_scratch]; mov rsi, 12 (MOUNT_OP_DEV_PATH_LEN); mov rdx, r12 (mount_point_va); mov r10, rax (mount_point_len); mov r9, 5 (MOUNT_OP_BACKEND_PDXFS_BLOCK); mov rax, 75 (MOUNT_OP_SC_MOUNT); syscall` -- backend_id rides in r9, the one register the kernel's entry shuffle passes through untouched to dispatch_mount. (4) Classify return via MOUNT_MAX=8: `mov r11, 8; cmp rax, r11; jae mount_op_kernel_error` -- rax still holds the raw return at mount_op_kernel_error. (5) Success (rax < 8): `xor r10,r10; mov [r15],r10` (raw_errno=0); `mov r13, rax` (mount_id stashed in r13 since flags is dead); `mov rdi, r13; call mount_op_append_row` (result discarded per that function's own header; the PFS-10 kernel-side APPEND_ROW stub returns 0 on R_PMT_WRITE held, INVOKE_* otherwise); `mov [r14], r13` (write mount_id); `xor rax,rax` (MOUNT_OP_OK); jmp epilogue. mount_op_kernel_error: FIRST `mov [r15], rax` (capture raw errno before rax is clobbered); `xor r10,r10; mov [r14], r10` (mount_id=0); `mov rax, 1` (MOUNT_OP_ERR_KERNEL). Epilogue pops r15/r14/r13/r12/rbx reverse-order then returns. No `add reg,[mem]` anywhere; no `test`; no `imul`. VDS_SLOT_MAX (0x10000) is cmp-imm32-legal; staged via r10 to keep the pattern uniform with the kernel's own staging discipline. Labels prefixed mount_op_.",
+      justification: "rbx=slot, r12=mount point, r13=flags then mount_id, r14/r15=out pointers; all callee-save, so they survive the nested calls and every syscall. backend_id rides in r9, which the kernel entry shuffle hands to dispatch_mount."
       block: {
         push rbx;
         push r12;
@@ -360,23 +317,11 @@ module MountOp = structure {
         cmp rax, 0;
         jne mount_op_dry_run;
 
-        // ==================================================================
-        // Real path (PFS-10 + PFS-11): frozen path-based sys_mount ABI, with
-        // the real VOL_OP_QUERY_DEVICE_SLOT resolver wiring the dev_path
-        // digit (PFS-10's stop-gap `& 0xF` on the cap-table slot is retired).
-        // ==================================================================
-
-        // ---- Step 0 (PFS-11, #2578): resolve device_slot via cap_invoke.
-        mov rdi, rbx;
-        call volume_device_slot_query;
-        mov r10, 0x10000;                    // VDS_SLOT_MAX
-        cmp rax, r10;
+        // ---- Step 1: the cap-URI dev_path from the narrowed slot. ---------
+        mov r10, 0x10000;                    // four hex digits
+        cmp rbx, r10;
         jae mount_op_resolver_error;
-
-        // ---- Step 1: build /dev/pdxvol<H> into mount_op_dev_path_scratch.
-        //       rdi = resolved device_slot (still in rax from the resolver
-        //       call; move explicitly for clarity, not strictly required).
-        mov rdi, rax;
+        mov rdi, rbx;
         call mount_op_build_dev_path;
 
         // ---- Step 2: compute mount_point_len via bounded strlen. -----------
@@ -388,14 +333,14 @@ module MountOp = structure {
         // ---- Step 3: issue sys_mount with the frozen register layout. ------
         //   rax = 75    sysno
         //   rdi = &mount_op_dev_path_scratch   dev_path_va
-        //   rsi = 12                            dev_path_len (DEV_PATH_LEN)
+        //   rsi = 17                            dev_path_len (DEV_PATH_LEN)
         //   rdx = r12                           mount_point_va
         //   r10 = mount_point_len (already in r10 from step 2)
         //   r9  = 5                             MOUNT_OP_BACKEND_PDXFS_BLOCK
         // The kernel's entry shuffle overwrites r8 with r10 and passes r9 through as
         // dispatch_mount's backend_id (paideia-os src/user/syscall_shim.pdx sys_mount).
         lea rdi, [rip + mount_op_dev_path_scratch];
-        mov rsi, 12;                         // MOUNT_OP_DEV_PATH_LEN
+        mov rsi, 17;                         // MOUNT_OP_DEV_PATH_LEN
         mov rdx, r12;                        // mount_point_va
         mov r9, 5;                           // MOUNT_OP_BACKEND_PDXFS_BLOCK
         mov rax, 75;                         // MOUNT_OP_SC_MOUNT
@@ -432,10 +377,7 @@ module MountOp = structure {
         jmp mount_op_done;
 
       mount_op_resolver_error:
-        // PFS-11 (#2578): VolumeDeviceSlot::volume_device_slot_query
-        // refused -- VDS_ERR_* sentinel in rax. sys_mount was NEVER
-        // issued, so there is no kernel-side raw errno; zero both out
-        // params and surface the distinct MOUNT_OP_ERR_RESOLVER return.
+        // sys_mount was never issued, so there is no raw errno.
         xor r10, r10;
         mov [r14 + 0], r10;                  // *out_mount_id_ptr = 0
         mov [r15 + 0], r10;                  // *out_raw_errno_ptr = 0 (no syscall)

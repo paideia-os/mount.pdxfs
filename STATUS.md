@@ -4,7 +4,7 @@
 **Current milestone:** M6 (libpdx-volume v1.1 API adoption) — **landed**;
 PFS-10 end-to-end `sys_mount` ABI adoption (paideia-os#2577) —
 **landed** at v1.1.5
-**Version:** 1.3.0 (paideia-os#2579: `--passphrase-fd` unlocks through keyd; see CHANGELOG)
+**Version:** 1.4.0 (paideia-os#2579: the mount names the volume by its cap; see CHANGELOG)
 
 - Open: an encrypted mount stops at `sys_mount` until PFS-11 (kernel probe and block decrypt for v2).
 

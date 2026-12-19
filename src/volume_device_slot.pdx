@@ -1,6 +1,7 @@
 // src/volume_device_slot.pdx — mount.pdxfs.PFS-11 (paideia-os#2578):
-// real VOL_OP_QUERY_DEVICE_SLOT wire-through for both the mount-op
-// dev_path construction AND the elevate-mint dev_cap argument.
+// real VOL_OP_QUERY_DEVICE_SLOT wire-through for the elevate-mint dev_cap
+// argument. Since 1.4.0 sys_mount takes the volume cap itself, so the
+// mount-op dev_path no longer goes through here (STOP-GAP A below is history).
 //
 // ======================================================================
 // Context

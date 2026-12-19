@@ -1,0 +1,64 @@
+// mount_op_build_dev_path writes the cap URI sys_mount reads (paideia-os sys-mount-abi.md §2.8):
+// slot 0xB0 is "cap:volume:0x00B0", slot 0x1A2F is "cap:volume:0x1A2F". Returns 0 or the failing case.
+
+module TestDevPath = structure {
+
+  pub let tdp_want_b0   : [u8; 17] = "cap:volume:0x00B0"
+  pub let tdp_want_1a2f : [u8; 17] = "cap:volume:0x1A2F"
+
+  // tdp_same(want) -> 0 when the scratch holds the 17 bytes at want, else 1.
+  pub let tdp_same : (u64) -> u64 !{mem} @{} =
+    fn (want: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Byte compare over the dev path's full length.",
+      block: {
+        lea r10, [rip + mount_op_dev_path_scratch];
+        xor rcx, rcx;
+      tdp_s_top:
+        xor rax, rax;
+        mov_b rax, [rdi + rcx * 1];
+        xor r9, r9;
+        mov_b r9, [r10 + rcx * 1];
+        cmp rax, r9;
+        jne tdp_s_diff;
+        add rcx, 1;
+        cmp rcx, 17;                     // MOUNT_OP_DEV_PATH_LEN
+        jb  tdp_s_top;
+        xor eax, eax;
+        ret;
+      tdp_s_diff:
+        mov rax, 1;
+        ret
+      }
+    }
+
+  pub let test_dev_path : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "rbx holds the case number.",
+      block: {
+        push rbx;
+        mov rbx, 1;
+        mov rdi, 0xB0;
+        call mount_op_build_dev_path;
+        lea rdi, [rip + tdp_want_b0];
+        call tdp_same;
+        cmp rax, 0;
+        jne tdp_fail;
+        mov rbx, 2;
+        mov rdi, 0x1A2F;
+        call mount_op_build_dev_path;
+        lea rdi, [rip + tdp_want_1a2f];
+        call tdp_same;
+        cmp rax, 0;
+        jne tdp_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      tdp_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+}
