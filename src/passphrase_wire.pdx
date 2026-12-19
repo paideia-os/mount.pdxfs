@@ -29,38 +29,27 @@ module PassphraseWire = structure {
   // The KIND_DEK row keyd sealed; the kernel finds it from the volume (sys-dek-seal-abi.md §4).
   pub let mut passphrase_wire_dek_row_id : u64 = uninit @align(8)
 
+  // passphrase_wire_read(fd, out_len_ptr) -> PW_OK | PW_ERR_READ_FAILED
+  //   The fd's first line into the request (lpv_keyd_read_passphrase); an empty line is refused.
   pub let passphrase_wire_read : (u64, u64) -> u64 !{mem, sysreg} @{fs} =
     fn (fd: u64) (out_len_ptr: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs},
-      justification: "One read of at most PW_PASSPHRASE_MAX_LEN bytes into the request's passphrase field; a negative errno or an empty read is PW_ERR_READ_FAILED. rbx keeps out_len_ptr across the syscall.",
+      justification: "rbx keeps out_len_ptr across the call; its push aligns it.",
       block: {
         push rbx;
-        mov rbx, rsi;                        // rbx = out_len_ptr
-
-        // rdi already holds fd
+        mov rbx, rsi;
         lea rsi, [rip + mount_pw_req];
-        add rsi, 128;                        // KeydWire::LPV_KEYD_REQ_PASS
-        mov rdx, 256;                        // PW_PASSPHRASE_MAX_LEN
-        mov rax, 0;                          // sys_read
-        syscall;
-
-        // Negative errno -> unsigned above 0x7FFFFFFFFFFFFFFF.
-        mov r11, rax;
-        mov r10, 0x7FFFFFFFFFFFFFFF;
-        cmp r11, r10;
-        ja mount_pw_rd_bad;
-
-        cmp r11, 0;
+        call lpv_keyd_read_passphrase;   // libpdx-volume keyd_wire.pdx
+        cmp rax, 0;
         je mount_pw_rd_bad;
-
-        mov [rbx + 0], r11;                  // *out_len_ptr = bytes read
+        mov [rbx + 0], rax;              // *out_len_ptr = passphrase length
         pop rbx;
-        xor rax, rax;                        // PW_OK
+        xor rax, rax;                    // PW_OK
         ret;
 
       mount_pw_rd_bad:
         pop rbx;
-        mov rax, 1;                          // PW_ERR_READ_FAILED
+        mov rax, 1;                      // PW_ERR_READ_FAILED
         ret;
       }
     }
