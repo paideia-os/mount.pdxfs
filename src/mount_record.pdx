@@ -200,6 +200,9 @@ module MountRecord = structure {
   pub let MR_RESULT_KEYD_FAILED         : u64 = 27
   // The volume is encrypted and keyd has sealed no key for it: unlock with --passphrase-fd, then mount.
   pub let MR_RESULT_VOLUME_LOCKED       : u64 = 28
+  // --pivot: mounted and made '/' (paideia-os root_pivot), or mounted and the pivot refused.
+  pub let MR_RESULT_PIVOTED             : u64 = 29
+  pub let MR_RESULT_PIVOT_REFUSED       : u64 = 30
 
   pub let mr_lit_result_code     : [u8; 16] = ", result_code: \0"
   pub let mr_lit_result_code_len : u64 = 15
@@ -287,6 +290,8 @@ module MountRecord = structure {
   pub let mr_lit_result_key_header      : [u8; 18] = "KEY_HEADER_FAILED\0"
   pub let mr_lit_result_keyd_failed     : [u8; 13] = "KEYD_FAILED\0"
   pub let mr_lit_result_volume_locked   : [u8; 14] = "VOLUME_LOCKED\0"
+  pub let mr_lit_result_pivoted         : [u8; 8]  = "PIVOTED\0"
+  pub let mr_lit_result_pivot_refused   : [u8; 14] = "PIVOT_REFUSED\0"
 
   pub let mr_lit_mount_id     : [u8; 13] = ", mount_id: \0"
   pub let mr_lit_mount_id_len : u64 = 12
@@ -729,7 +734,21 @@ module MountRecord = structure {
         je mount_mr_er_lit_keyd_failed;
         cmp r14, 28;                        // MR_RESULT_VOLUME_LOCKED
         je mount_mr_er_lit_volume_locked;
+        cmp r14, 29;                        // MR_RESULT_PIVOTED
+        je mount_mr_er_lit_pivoted;
+        cmp r14, 30;                        // MR_RESULT_PIVOT_REFUSED
+        je mount_mr_er_lit_pivot_refused;
         jmp mount_mr_er_lit_kernel_error;   // MR_RESULT_KERNEL_ERROR (3) or unrecognised
+
+      mount_mr_er_lit_pivoted:
+        lea rsi, [rip + mr_lit_result_pivoted];
+        mov rdx, 7;
+        jmp mount_mr_er_lit_write;
+
+      mount_mr_er_lit_pivot_refused:
+        lea rsi, [rip + mr_lit_result_pivot_refused];
+        mov rdx, 13;
+        jmp mount_mr_er_lit_write;
 
       mount_mr_er_lit_kdf_unavailable:
         lea rsi, [rip + mr_lit_result_kdf_unavailable];
@@ -880,9 +899,12 @@ module MountRecord = structure {
         mov rax, 1;
         syscall;
 
-        // ---- Segment 9: mount_id (MR_RESULT_OK only) -------------------------
+        // ---- Segment 9: mount_id (MR_RESULT_OK and MR_RESULT_PIVOTED) --------
+        cmp r14, 29;                        // MR_RESULT_PIVOTED: mounted too
+        je mount_mr_er_mount_id;
         cmp r14, 1;                         // MR_RESULT_OK
         jne mount_mr_er_close;
+      mount_mr_er_mount_id:
 
         mov rdi, 1;
         lea rsi, [rip + mr_lit_mount_id];

@@ -23,7 +23,7 @@
 //      matching pre-shim behaviour -- the "unset" sentinel that
 //      distinguishes "left unset" from "explicitly set to fd 0" for
 //      the passphrase-fd unlock hop.
-//   2. Calls `flag_spec_reset()`, then `flag_spec_register()` nine
+//   2. Calls `flag_spec_reset()`, then `flag_spec_register()` ten
 //      times -- once per mount.pdxfs long flag, binding each name to
 //      a value kind (`FKIND_BOOL` / `FKIND_INT` / `FKIND_STR`) and a caller-chosen
 //      numeric ID from the FID_* space this module owns.
@@ -109,6 +109,7 @@ module Argv = structure {
   pub let PA_FLAG_SNAPSHOT_SET      : u64 = 0x40
   pub let PA_FLAG_PASSPHRASE_FD_SET : u64 = 0x80
   pub let PA_FLAG_KEY_HEADER_SET    : u64 = 0x100
+  pub let PA_FLAG_PIVOT             : u64 = 0x200   // --pivot: make the mounted volume '/'
 
   pub let ARGV_OK                       : u64 = 0
   pub let ARGV_ERR_MISSING_VOLUME_CAP   : u64 = 1
@@ -124,6 +125,7 @@ module Argv = structure {
   pub let FID_SNAPSHOT       : u64 = 106
   pub let FID_PASSPHRASE_FD  : u64 = 107
   pub let FID_KEY_HEADER     : u64 = 108
+  pub let FID_PIVOT          : u64 = 109
 
   // --- Flag-name literals for flag_spec_register (NUL-terminated, no
   //     leading "--" -- libpdx-argv's parser strips the '--' prefix). ---
@@ -136,6 +138,7 @@ module Argv = structure {
   pub let mount_argv_name_snapshot       : [u8; 9]  = "snapshot\0"
   pub let mount_argv_name_passphrase_fd  : [u8; 14] = "passphrase-fd\0"
   pub let mount_argv_name_key_header     : [u8; 11] = "key-header\0"
+  pub let mount_argv_name_pivot          : [u8; 6]  = "pivot\0"
 
   // ==========================================================================
   // argv_parse(argc, argv, out_ptr) -> u64
@@ -180,7 +183,7 @@ module Argv = structure {
         mov [rbx + 32], r10;                // passphrase_fd = -1
         mov [rbx + 40], rax;                // key_header_ptr = 0
 
-        // ---- Register the 9 flags with libpdx-argv's FlagSpec. ----------
+        // ---- Register the 10 flags with libpdx-argv's FlagSpec. ---------
         call flag_spec_reset;
 
         lea rdi, [rip + mount_argv_name_ro];
@@ -225,6 +228,10 @@ module Argv = structure {
         lea rdi, [rip + mount_argv_name_key_header];
         mov rsi, 1;                         // FKIND_STR
         mov rdx, 108;                       // FID_KEY_HEADER
+        call flag_spec_register;
+        lea rdi, [rip + mount_argv_name_pivot];
+        mov rsi, 0;                         // FKIND_BOOL
+        mov rdx, 109;                       // FID_PIVOT
         call flag_spec_register;
 
         // ---- Reset ParsedArgs bookkeeping + drive the parse. ------------
@@ -310,11 +317,16 @@ module Argv = structure {
         jmp mount_argv_walk_next;
       mount_argv_case_key_header:
         cmp r10, 108;                       // FID_KEY_HEADER
-        jne mount_argv_walk_next;
+        jne mount_argv_case_pivot;
         lea r11, [rip + flag_values];
         mov rax, [r11 + r13*8];
         mov [rbx + 40], rax;                // key_header_ptr
         or r14, 0x100;                      // PA_FLAG_KEY_HEADER_SET
+        jmp mount_argv_walk_next;
+      mount_argv_case_pivot:
+        cmp r10, 109;                       // FID_PIVOT
+        jne mount_argv_walk_next;
+        or r14, 0x200;                      // PA_FLAG_PIVOT
 
       mount_argv_walk_next:
         add r13, 1;

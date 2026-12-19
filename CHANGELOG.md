@@ -1,5 +1,10 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.6.0 (paideia-os#2579)
+
+- `--pivot`: after a successful mount, the volume becomes `/` through paideia-os sysno 153, `root_pivot` (`design/pdxfs/encrypted-root-designation.md`). New result codes `PIVOTED` (29, with `mount_id`) and `PIVOT_REFUSED` (30, exit 3; the volume stays mounted and stderr names the errno).
+- `_init_caps` seeds slot 24, `KIND_ROOT_PIVOT` (0x1E9) with `R_ROOT_PIVOT`, which the kernel finds by owner.
+
 ## 1.5.1 (paideia-os#2579)
 
 - A `--passphrase-fd` mount that fails after keyd sealed drops the volume's K_blk rows (paideia-os sysno 152, `dek_scrub`) before it reports, so it leaks no `KIND_DEK` row.

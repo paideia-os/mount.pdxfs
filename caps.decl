@@ -17,6 +17,7 @@
 !KIND_PDXFS_MOUNT_TABLE   0x004   # APPEND_ROW after a successful mount (mount_op.pdx)
  KIND_IPC_ENDPOINT        0x001   # semantic-pipe stdout (pipe_wire.pdx; svc.schema-registry not yet live, deferred)
  KIND_IPC_ENDPOINT        0x00B   # keyd: send on endpoint 25 (slot 18), receive on reply endpoint 26 (slot 19); _init_caps in passphrase_wire.pdx
+ KIND_ROOT_PIVOT          0x001   # --pivot: paideia-os root_pivot finds it by owner; slot 24, _init_caps in passphrase_wire.pdx
 
 # Notes:
 #

@@ -591,6 +591,10 @@ module Main = structure {
         and rax, 0x8;                        // Argv::PA_FLAG_DRY_RUN
         cmp rax, 0;
         jne mount_main_emit_dry_run;
+        mov rax, rbx;
+        and rax, 0x200;                      // Argv::PA_FLAG_PIVOT
+        cmp rax, 0;
+        jne mount_main_pivot;
 
         mov rdi, r15;
         mov rsi, r12;
@@ -619,6 +623,39 @@ module Main = structure {
         call mount_audit_commit;
 
         xor rdi, rdi;                        // status = 0 (OK)
+        jmp mount_main_exit;
+
+      mount_main_pivot:
+        // --pivot: the mounted volume becomes '/' (src/pivot_wire.pdx); a refusal leaves it mounted.
+        mov rdi, [rip + mount_narrowed_slot];
+        call pivot_wire_invoke;
+        cmp rax, 0;
+        jne mount_main_pivot_refused;
+        mov rdi, r15;
+        mov rsi, r12;
+        mov rdx, rbx;
+        mov rcx, 29;                         // MR_RESULT_PIVOTED
+        mov r8, [rip + mount_id_out];
+        call mount_pipe_emit_result;
+        mov rdi, r13;                        // audit_id
+        xor rsi, rsi;                        // exit_status = 0
+        call mount_audit_commit;
+        xor rdi, rdi;
+        jmp mount_main_exit;
+
+      mount_main_pivot_refused:
+        mov rdi, rax;
+        call pivot_wire_report;
+        mov rdi, r15;
+        mov rsi, r12;
+        mov rdx, rbx;
+        mov rcx, 30;                         // MR_RESULT_PIVOT_REFUSED
+        xor r8, r8;                          // mount_id unused
+        call mount_pipe_emit_result;
+        mov rdi, r13;                        // audit_id
+        mov rsi, 3;                          // exit_status = 3
+        call mount_audit_commit;
+        mov rdi, 3;
         jmp mount_main_exit;
 
         // ==================================================================

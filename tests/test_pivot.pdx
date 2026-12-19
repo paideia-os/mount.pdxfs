@@ -1,0 +1,75 @@
+// --pivot parses into PA_FLAG_PIVOT beside both positionals, and the sidecar seeds KIND_ROOT_PIVOT with
+// R_ROOT_PIVOT at slot 24 after the two keyd entries lpv_keyd_call reads. Returns 0 or the failing case.
+
+module TestPivot = structure {
+
+  pub let tpv_argv_str0 : [u8; 12] = "mount.pdxfs\0"
+  pub let tpv_argv_str1 : [u8; 8]  = "--pivot\0"
+  pub let tpv_argv_str2 : [u8; 18] = "cap:volume:0x00B0\0"
+  pub let tpv_argv_str3 : [u8; 7]  = "/tmp/m\0"
+
+  pub let mut tpv_argv_vec : [u64; 4] = uninit @align(8)
+  pub let mut tpv_parsed   : [u8; 48] = uninit @align(8)
+
+  pub let test_pivot : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Parsing and the sidecar only: no syscall runs.",
+      block: {
+        push rbx;
+        lea r11, [rip + tpv_argv_vec];
+        lea rax, [rip + tpv_argv_str0];
+        mov [r11 + 0], rax;
+        lea rax, [rip + tpv_argv_str1];
+        mov [r11 + 8], rax;
+        lea rax, [rip + tpv_argv_str2];
+        mov [r11 + 16], rax;
+        lea rax, [rip + tpv_argv_str3];
+        mov [r11 + 24], rax;
+
+        mov rbx, 1;
+        mov rdi, 4;
+        lea rsi, [rip + tpv_argv_vec];
+        lea rdx, [rip + tpv_parsed];
+        call argv_parse;
+        cmp rax, 0;                      // Argv::ARGV_OK
+        jne tpv_fail;
+
+        mov rbx, 2;
+        lea r11, [rip + tpv_parsed];
+        mov rax, [r11 + 0];
+        cmp rax, 0x200;                  // Argv::PA_FLAG_PIVOT alone
+        jne tpv_fail;
+        mov rax, [r11 + 8];              // Argv::PA_OFF_VOLUME_CAP_PTR
+        lea r10, [rip + tpv_argv_str2];
+        cmp rax, r10;
+        jne tpv_fail;
+        mov rax, [r11 + 16];             // Argv::PA_OFF_MOUNT_POINT_PTR
+        lea r10, [rip + tpv_argv_str3];
+        cmp rax, r10;
+        jne tpv_fail;
+
+        mov rbx, 3;
+        mov rax, [rip + _init_caps_count];
+        cmp rax, 3;
+        jne tpv_fail;
+        lea r11, [rip + _init_caps];
+        mov rax, [r11 + 32];
+        mov r10, 0x0000000101E90018;     // rights 1 | KIND_ROOT_PIVOT 0x1E9 | slot 24
+        cmp rax, r10;
+        jne tpv_fail;
+        mov rax, [r11 + 0];
+        and rax, 0xFFFF;
+        cmp rax, 18;                     // keyd's send cap stays entry 0
+        jne tpv_fail;
+
+        xor eax, eax;
+        jmp tpv_out;
+      tpv_fail:
+        mov rax, rbx;
+      tpv_out:
+        pop rbx;
+        ret
+      }
+    }
+}

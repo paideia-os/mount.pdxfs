@@ -14,12 +14,15 @@ module PassphraseWire = structure {
   // Slot 18: send (direction 0) on keyd's endpoint 25; slot 19: receive (direction 1) on this image's
   // reply endpoint 26
   // (paideia-os design/capabilities/loader-seeded-slot-allocation.md). lpv_keyd_call reads both here.
-  pub let _init_caps_count : u64 = 2
-  pub let _init_caps : [u64; 4] = [
+  // Slot 24: KIND_ROOT_PIVOT (0x1E9) with R_ROOT_PIVOT, which paideia-os root_pivot finds by owner (--pivot).
+  pub let _init_caps_count : u64 = 3
+  pub let _init_caps : [u64; 6] = [
     0x0000000A00050012,
     0x0000000000000019,
     0x0000000900050013,
-    0x000000000001001A
+    0x000000000001001A,
+    0x0000000101E90018,
+    0x0000000000000000
   ]
 
   // keyd's request (LPV_KEYD_REQ_BYTES): the passphrase is read straight into LPV_KEYD_REQ_PASS.

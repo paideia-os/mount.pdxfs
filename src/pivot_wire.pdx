@@ -1,0 +1,62 @@
+// src/pivot_wire.pdx -- mount.pdxfs --pivot (paideia-os#2579): after the mount, the volume becomes '/'
+// through paideia-os sysno 153, root_pivot (paideia-os design/pdxfs/encrypted-root-designation.md).
+
+module PivotWire = structure {
+
+  pub let mount_pv_msg     : [u8; 37] = "mount.pdxfs: --pivot: refused errno=\0"
+  pub let mount_pv_msg_len : u64 = 36
+
+  // pivot_wire_invoke(volume_slot) -> 0 | -errno.
+  pub let pivot_wire_invoke : (u64) -> u64 !{sysreg} @{cap} =
+    fn (volume_slot: u64) -> unsafe {
+      effects: {sysreg}, capabilities: {cap},
+      justification: "The kernel finds the KIND_ROOT_PIVOT this image's sidecar seeds by owner, so only the volume slot crosses.",
+      block: {
+        mov rax, 153;                        // paideia-os sys_root_pivot
+        syscall;
+        ret
+      }
+    }
+
+  // pivot_wire_report(rc): "mount.pdxfs: --pivot: refused errno=<-rc>\n" on stderr; the record has no reason field.
+  pub let pivot_wire_report : (u64) -> () !{mem, sysreg} @{fs} =
+    fn (rc: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {fs},
+      justification: "The digits are staged on the stack from the newline down, so one write emits them in order. rbx=errno.",
+      block: {
+        push rbx;
+        sub rsp, 32;
+        xor rbx, rbx;
+        sub rbx, rdi;                        // errno = -rc
+        mov rdi, 2;
+        lea rsi, [rip + mount_pv_msg];
+        mov rdx, 36;                         // mount_pv_msg_len
+        mov rax, 1;                          // sys_write
+        syscall;
+        mov r8, rsp;
+        add r8, 24;
+        mov al, 0x0A;
+        mov [r8], al;
+        mov rax, rbx;
+      mount_pv_rp_digit:
+        mov rcx, 10;
+        xor rdx, rdx;
+        div rcx;
+        add rdx, 0x30;
+        sub r8, 1;
+        mov [r8], dl;
+        cmp rax, 0;
+        jne mount_pv_rp_digit;
+        mov rdx, rsp;
+        add rdx, 25;
+        sub rdx, r8;
+        mov rdi, 2;
+        mov rsi, r8;
+        mov rax, 1;
+        syscall;
+        add rsp, 32;
+        pop rbx;
+        ret
+      }
+    }
+}
