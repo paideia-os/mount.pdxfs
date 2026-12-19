@@ -9,6 +9,7 @@
 - New result codes `KEY_HEADER_FAILED` (26) and `KEYD_FAILED` (27); a key slot that does not open is `WRONG_PASSPHRASE` (19). `KDF_UNAVAILABLE` (24) is retired.
 - `_init_caps` seeds slot 18 (send on keyd's endpoint 25) and slot 19 (reply endpoint 26). The volume cap needs `R_VOL_READ` for the seal.
 - Needs libpdx-volume 1.6.0 (`lpv_keyd_call`).
+- `sys_mount` gets `backend_id` in r9: the kernel's entry shuffle overwrites r8, so every real mount was refused `EINVAL_BACKEND`.
 
 ## 1.2.0 (paideia-os#2579)
 

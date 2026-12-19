@@ -2,7 +2,7 @@
 //
 // The passphrase goes to keyd, which derives the KEK, unwraps the DEK and seals the volume's K_blk
 // into a KIND_DEK row (paideia-os design/pdxfs/keyd-protocol.md). No KDF and no key byte enters this
-// image. The key slot comes from --key-header until PFS-11 lets the kernel read a v2 superblock.
+// image. The key slot comes from --key-header until a kernel op serves a volume's v2 key slot.
 
 module PassphraseWire = structure {
 
