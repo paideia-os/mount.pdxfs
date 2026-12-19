@@ -5,6 +5,7 @@
 - `--passphrase-fd` unlocks through keyd (paideia-os `design/pdxfs/keyd-protocol.md`): the passphrase and the volume's key slot go to keyd, which seals K_blk against the volume cap, and the mount goes on to `sys_mount`. No KDF or key byte enters this image.
 - `--key-header <path>`: the PDXB v2 superblock that holds the key slot, until PFS-11 lets the kernel read it from the volume.
 - The passphrase is the fd's first line without its newline, read to a newline or EOF (libpdx-volume `lpv_keyd_read_passphrase`), so `cat file |` and a typed line agree.
+- A failed read or unlock writes `mount.pdxfs: --passphrase-fd: ...: stage=<read|send|recv|status> rc=0x<hex>` to stderr. The record still shows only the result code, because its schema has no reason field.
 - New result codes `KEY_HEADER_FAILED` (26) and `KEYD_FAILED` (27); a key slot that does not open is `WRONG_PASSPHRASE` (19). `KDF_UNAVAILABLE` (24) is retired.
 - `_init_caps` seeds slot 18 (send on keyd's endpoint 25) and slot 19 (reply endpoint 26). The volume cap needs `R_VOL_READ` for the seal.
 - Needs libpdx-volume 1.6.0 (`lpv_keyd_call`).

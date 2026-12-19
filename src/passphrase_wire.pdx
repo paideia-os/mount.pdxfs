@@ -27,6 +27,11 @@ module PassphraseWire = structure {
   pub let mut mount_pw_header : [u8; 512] = uninit @align(8)
   pub let mut mount_pw_len    : u64 = uninit @align(8)
   // The KIND_DEK row keyd sealed; the kernel finds it from the volume (sys-dek-seal-abi.md §4).
+  // Failure prefixes; lpv_keyd_report appends ": stage=<...> rc=0x<...>" and the newline.
+  pub let mount_pw_msg_no_pass     : [u8; 44] = "mount.pdxfs: --passphrase-fd: no passphrase\0"
+  pub let mount_pw_msg_no_pass_len : u64 = 43
+  pub let mount_pw_msg_no_unlock     : [u8; 50] = "mount.pdxfs: --passphrase-fd: keyd did not unlock\0"
+  pub let mount_pw_msg_no_unlock_len : u64 = 49
   pub let mut passphrase_wire_dek_row_id : u64 = uninit @align(8)
 
   // passphrase_wire_read(fd, out_len_ptr) -> PW_OK | PW_ERR_READ_FAILED
@@ -34,7 +39,7 @@ module PassphraseWire = structure {
   pub let passphrase_wire_read : (u64, u64) -> u64 !{mem, sysreg} @{fs} =
     fn (fd: u64) (out_len_ptr: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs},
-      justification: "rbx keeps out_len_ptr across the call; its push aligns it.",
+      justification: "rbx keeps out_len_ptr across the calls; its push aligns them.",
       block: {
         push rbx;
         mov rbx, rsi;
@@ -48,6 +53,10 @@ module PassphraseWire = structure {
         ret;
 
       mount_pw_rd_bad:
+        mov rdi, 2;                      // stderr
+        lea rsi, [rip + mount_pw_msg_no_pass];
+        mov rdx, 43;                     // mount_pw_msg_no_pass_len
+        call lpv_keyd_report;
         pop rbx;
         mov rax, 1;                      // PW_ERR_READ_FAILED
         ret;
@@ -156,6 +165,12 @@ module PassphraseWire = structure {
         jmp mount_pw_ul_out;
 
       mount_pw_ul_refused:
+        mov r14, rax;
+        mov rdi, 2;                          // stderr
+        lea rsi, [rip + mount_pw_msg_no_unlock];
+        mov rdx, 49;                         // mount_pw_msg_no_unlock_len
+        call lpv_keyd_report;
+        mov rax, r14;
         mov r15, 19;                         // MR_RESULT_WRONG_PASSPHRASE
         cmp rax, 5;                          // LPV_KEYD_PASSPHRASE
         je mount_pw_ul_out;
