@@ -56,6 +56,12 @@ module TestFailureMatrix = structure {
         cmp rax, 3;                      // MR_RESULT_KERNEL_ERROR
         jne tfm_fail;
 
+        mov rbx, 8;
+        mov rdi, 0xFFFFE610;             // PDXB_VOLUME_LOCKED: keyd has not unlocked it
+        call mount_record_classify_mount_errno;
+        cmp rax, 28;                     // MR_RESULT_VOLUME_LOCKED
+        jne tfm_fail;
+
         xor rax, rax;
         pop rbx;
         ret;

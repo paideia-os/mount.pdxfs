@@ -198,6 +198,8 @@ module MountRecord = structure {
   // --passphrase-fd: no encrypted v2 superblock at --key-header, or keyd refused or did not answer.
   pub let MR_RESULT_KEY_HEADER_FAILED   : u64 = 26
   pub let MR_RESULT_KEYD_FAILED         : u64 = 27
+  // The volume is encrypted and keyd has sealed no key for it: unlock with --passphrase-fd, then mount.
+  pub let MR_RESULT_VOLUME_LOCKED       : u64 = 28
 
   pub let mr_lit_result_code     : [u8; 16] = ", result_code: \0"
   pub let mr_lit_result_code_len : u64 = 15
@@ -284,6 +286,7 @@ module MountRecord = structure {
   pub let mr_lit_result_pw_read_failed  : [u8; 23] = "PASSPHRASE_READ_FAILED\0"
   pub let mr_lit_result_key_header      : [u8; 18] = "KEY_HEADER_FAILED\0"
   pub let mr_lit_result_keyd_failed     : [u8; 13] = "KEYD_FAILED\0"
+  pub let mr_lit_result_volume_locked   : [u8; 14] = "VOLUME_LOCKED\0"
 
   pub let mr_lit_mount_id     : [u8; 13] = ", mount_id: \0"
   pub let mr_lit_mount_id_len : u64 = 12
@@ -724,6 +727,8 @@ module MountRecord = structure {
         je mount_mr_er_lit_key_header;
         cmp r14, 27;                        // MR_RESULT_KEYD_FAILED
         je mount_mr_er_lit_keyd_failed;
+        cmp r14, 28;                        // MR_RESULT_VOLUME_LOCKED
+        je mount_mr_er_lit_volume_locked;
         jmp mount_mr_er_lit_kernel_error;   // MR_RESULT_KERNEL_ERROR (3) or unrecognised
 
       mount_mr_er_lit_kdf_unavailable:
@@ -744,6 +749,11 @@ module MountRecord = structure {
       mount_mr_er_lit_keyd_failed:
         lea rsi, [rip + mr_lit_result_keyd_failed];
         mov rdx, 12;
+        jmp mount_mr_er_lit_write;
+
+      mount_mr_er_lit_volume_locked:
+        lea rsi, [rip + mr_lit_result_volume_locked];
+        mov rdx, 13;
         jmp mount_mr_er_lit_write;
 
       mount_mr_er_lit_dry_run:
@@ -909,8 +919,8 @@ module MountRecord = structure {
   //                      output on a MOUNT_OP_ERR_KERNEL return -- the
   //                      real sys_mount syscall's raw rax value)
   //
-  // Compares rdi against the seven known kernel-error sentinels (six
-  // real SYS_MOUNT_* errno constants plus raw -ENOSYS) and returns the
+  // Compares rdi against the known kernel-error sentinels (the
+  // SYS_MOUNT_* errno constants, PDXB_VOLUME_LOCKED, raw -ENOSYS) and returns the
   // matching MR_RESULT_* code, or MR_RESULT_KERNEL_ERROR (3) as the
   // default for anything else. Every sentinel is staged into a register
   // via a full 64-bit `mov` (MOVABS where the immediate exceeds the
@@ -929,7 +939,7 @@ module MountRecord = structure {
   pub let mount_record_classify_mount_errno : (u64) -> u64 !{} @{} =
     fn (raw_errno: u64) -> unsafe {
       effects: {}, capabilities: {},
-      justification: "mount.pdxfs.M3-004 (#10): mount_record_classify_mount_errno entry point. raw_errno arrives in rdi. Seven staged-register compares in a fixed order, each `mov r10, <sentinel>` (MOVABS where needed) then `cmp rdi, r10; je <label>`: 0xFFFFED60 (SYS_MOUNT_EINVAL_BACKEND) -> mount_mr_cme_einval_backend (rax=8); 0xFFFFED61 (SYS_MOUNT_EINVAL_MP_LEN) -> mount_mr_cme_einval_mplen (rax=9); 0xFFFFED62 (SYS_MOUNT_EINVAL_DEV_LEN) -> mount_mr_cme_einval_devlen (rax=10); 0xFFFFED63 (SYS_MOUNT_UNIMPL_PDXFS_BLOCK) -> mount_mr_cme_unimpl_backend (rax=11); 0xFFFFED64 (SYS_MOUNT_MOUNT_FAIL) -> mount_mr_cme_mount_fail (rax=12); 0xFFFFED65 (SYS_MOUNT_EFAULT) -> mount_mr_cme_efault (rax=13); 0xFFFFFFFFFFFFFFDA (-ENOSYS, the value dispatch_mount's still-unwired stub actually returns today per src/mount_op.pdx's own KERNEL GAP #1) -> mount_mr_cme_enosys (rax=14). Falling through all seven -> `mov rax, 3` (MR_RESULT_KERNEL_ERROR, the default/unrecognised-errno case). Every sentinel is staged via r10 rather than compared as a direct cmp-imm, per this function's own header note on the imm32 sign-extension trap. Pure leaf -- rax/rdi/r10 all SysV caller-save, no push/pop, no nested call. No `add reg,[mem]`. No `test` mnemonic. Labels prefixed mount_mr_cme_.",
+      justification: "Each sentinel is staged through r10: cmp with an imm32 sign-extends, so a bare 0xFFFFED6x would never match. A code not listed is KERNEL_ERROR.",
       block: {
         mov r10, 0xFFFFED60;                // SYS_MOUNT_EINVAL_BACKEND
         cmp rdi, r10;
@@ -958,6 +968,10 @@ module MountRecord = structure {
         mov r10, 0xFFFFFFFFFFFFFFDA;        // -ENOSYS
         cmp rdi, r10;
         je mount_mr_cme_enosys;
+
+        mov r10, 0xFFFFE610;                // PDXB_VOLUME_LOCKED (paideia-os fs/pdxfs/block_io.pdx)
+        cmp rdi, r10;
+        je mount_mr_cme_volume_locked;
 
         mov rax, 3;                         // MR_RESULT_KERNEL_ERROR (default)
         ret;
@@ -988,6 +1002,10 @@ module MountRecord = structure {
 
       mount_mr_cme_enosys:
         mov rax, 14;                        // MR_RESULT_ENOSYS
+        ret;
+
+      mount_mr_cme_volume_locked:
+        mov rax, 28;                        // MR_RESULT_VOLUME_LOCKED
         ret;
       }
     }

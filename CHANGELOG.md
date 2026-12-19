@@ -10,6 +10,7 @@
 - `_init_caps` seeds slot 18 (send on keyd's endpoint 25) and slot 19 (reply endpoint 26). The volume cap needs `R_VOL_READ` for the seal.
 - Needs libpdx-volume 1.6.0 (`lpv_keyd_call`).
 - `sys_mount` gets `backend_id` in r9: the kernel's entry shuffle overwrites r8, so every real mount was refused `EINVAL_BACKEND`.
+- New result code `VOLUME_LOCKED` (28): `sys_mount` refused an encrypted volume keyd has not unlocked (paideia-os `PDXB_VOLUME_LOCKED`).
 
 ## 1.2.0 (paideia-os#2579)
 
