@@ -1,10 +1,8 @@
-// src/passphrase_wire.pdx -- mount.pdxfs --passphrase-fd, up to the KDF boundary (paideia-os#2579).
+// src/passphrase_wire.pdx -- mount.pdxfs --passphrase-fd (paideia-os#2579).
 //
-// The passphrase is read from the given fd into one scratch page and wiped there. Argon2id
-// (RFC 9106, 64 MiB) and the DEK unwrap run in no ring-3 tool image: the volume-key service
-// owns them (paideia-os design/pdxfs/kek-derivation-home.md). Keeping this module free of any
-// KDF reference keeps libpdx-volume's pdxb_kek_derive, and the runtime's 4 MiB pool, out of
-// the mount.pdxfs image.
+// The passphrase goes to keyd, which derives the KEK, unwraps the DEK and seals the volume's K_blk
+// into a KIND_DEK row (paideia-os design/pdxfs/keyd-protocol.md). No KDF and no key byte enters this
+// image. The key slot comes from --key-header until PFS-11 lets the kernel read a v2 superblock.
 
 module PassphraseWire = structure {
 
@@ -12,22 +10,38 @@ module PassphraseWire = structure {
   pub let PW_ERR_READ_FAILED    : u64 = 1
   pub let PW_PASSPHRASE_MAX_LEN : u64 = 256
 
-  pub let mut mount_pw_passphrase_scratch : [u8; 256] = uninit @align(8)
-  pub let mut mount_pw_len                : u64 = uninit @align(8)
+  // Slot 18: send (direction 0) on keyd's endpoint 25; slot 19: receive (direction 1) on this image's
+  // reply endpoint 26
+  // (paideia-os design/capabilities/loader-seeded-slot-allocation.md). lpv_keyd_call reads both here.
+  pub let _init_caps_count : u64 = 2
+  pub let _init_caps : [u64; 4] = [
+    0x0000000A00050012,
+    0x0000000000000019,
+    0x0000000900050013,
+    0x000000000001001A
+  ]
+
+  // keyd's request (LPV_KEYD_REQ_BYTES): the passphrase is read straight into LPV_KEYD_REQ_PASS.
+  pub let mut mount_pw_req    : [u8; 384] = uninit @align(8)
+  pub let mut mount_pw_rep    : [u8; 96] = uninit @align(8)
+  pub let mut mount_pw_header : [u8; 512] = uninit @align(8)
+  pub let mut mount_pw_len    : u64 = uninit @align(8)
+  // The KIND_DEK row keyd sealed; the kernel finds it from the volume (sys-dek-seal-abi.md §4).
+  pub let mut passphrase_wire_dek_row_id : u64 = uninit @align(8)
 
   pub let passphrase_wire_read : (u64, u64) -> u64 !{mem, sysreg} @{fs} =
     fn (fd: u64) (out_len_ptr: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs},
-      justification: "mount.pdxfs.M6-004 (#24A): passphrase_wire_read entry point. push rbx to hold out_len_ptr across the syscall. mov rbx,rsi. sys_read: rdi already fd; lea rsi,[rip+mount_pw_passphrase_scratch]; mov rdx,256; mov rax,0 (SC+ ID 0 = sys_read); syscall. Check: mov r11,rax; mov r10,0x7FFFFFFFFFFFFFFF (MOVABS positive-max sanity ceiling); cmp r11,r10; ja read_bad (negative errno has bit 63 set, exceeds this ceiling as unsigned). cmp r11,0; je read_bad (zero-length read = EOF, refused). mov [rbx+0],r11 (write actual length). pop rbx; xor rax,rax (PW_OK); ret. read_bad: pop rbx; mov rax,1 (PW_ERR_READ_FAILED); ret. No `add reg,[mem]`; no `test`. Labels prefixed mount_pw_rd_.",
+      justification: "One read of at most PW_PASSPHRASE_MAX_LEN bytes into the request's passphrase field; a negative errno or an empty read is PW_ERR_READ_FAILED. rbx keeps out_len_ptr across the syscall.",
       block: {
         push rbx;
         mov rbx, rsi;                        // rbx = out_len_ptr
 
-        // sys_read(fd, &scratch, PW_PASSPHRASE_MAX_LEN)
         // rdi already holds fd
-        lea rsi, [rip + mount_pw_passphrase_scratch];
-        mov rdx, 256;
-        mov rax, 0;                          // SC+ ID 0 = sys_read
+        lea rsi, [rip + mount_pw_req];
+        add rsi, 128;                        // KeydWire::LPV_KEYD_REQ_PASS
+        mov rdx, 256;                        // PW_PASSPHRASE_MAX_LEN
+        mov rax, 0;                          // sys_read
         syscall;
 
         // Negative errno -> unsigned above 0x7FFFFFFFFFFFFFFF.
@@ -54,7 +68,7 @@ module PassphraseWire = structure {
   pub let passphrase_wire_wipe : (u64, u64) -> () !{mem} @{} =
     fn (buf_ptr: u64) (buf_len: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "mount.pdxfs.M6-004 (#24A): passphrase_wire_wipe entry point. Pure leaf. xor rcx,rcx (index). loop: cmp rcx,rsi (rsi=buf_len); jae done. mov_b [rdi+rcx],0 (byte store, unaffected by paideia-as #1248 which is load-side only). add rcx,1; jmp loop. done: ret. No `add reg,[mem]`; no `test`. Labels prefixed mount_pw_wp_.",
+      justification: "Byte stores over [buf_ptr, buf_ptr + buf_len).",
       block: {
         xor rcx, rcx;
 
@@ -67,6 +81,109 @@ module PassphraseWire = structure {
         jmp mount_pw_wp_loop;
 
       mount_pw_wp_done:
+        ret;
+      }
+    }
+
+  // passphrase_wire_unlock(volume_slot, header_path, passphrase_len) -> 0 | MountRecord result code
+  //   0: keyd sealed the volume's K_blk (row in passphrase_wire_dek_row_id). Otherwise
+  //   KEY_HEADER_FAILED (no encrypted v2 superblock at header_path), WRONG_PASSPHRASE or KEYD_FAILED.
+  //   The request, passphrase included, is zero on return.
+  pub let passphrase_wire_unlock : (u64, u64, u64) -> u64 !{mem, sysreg} @{fs, cap, sched} =
+    fn (volume_slot: u64) (header_path: u64) (passphrase_len: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {fs, cap, sched},
+      justification: "Copies the public key slot (uuid, wrapped DEK, salt, nonce, epoch) from the header's superblock into keyd's request beside the passphrase. Five pushes keep the calls aligned.",
+      block: {
+        push rbx;
+        push r12;
+        push r13;
+        push r14;
+        push r15;
+        mov rbx, rdi;
+        mov r12, rsi;
+        mov r13, rdx;
+        cmp r12, 0;
+        je mount_pw_ul_header_fail;
+
+        mov rdi, r12;
+        xor rsi, rsi;                        // O_RDONLY
+        xor rdx, rdx;
+        mov rax, 2;                          // sys_open
+        syscall;
+        cmp rax, 0;
+        jl mount_pw_ul_header_fail;
+        mov r12, rax;                        // fd
+        mov rdi, r12;
+        lea rsi, [rip + mount_pw_header];
+        mov rdx, 512;
+        mov rax, 0;                          // sys_read
+        syscall;
+        mov r14, rax;
+        mov rdi, r12;
+        mov rax, 3;                          // sys_close
+        syscall;
+        cmp r14, 276;                        // through epoch_counter (PDXB_D_OFF_EPOCH_COUNTER + 8)
+        jl mount_pw_ul_header_fail;
+
+        lea r10, [rip + mount_pw_header];
+        mov rax, [r10 + 0];
+        mov r11, 0x0000000242584450;         // magic 'PDXB', PDXB_VERSION_V2
+        cmp rax, r11;
+        jne mount_pw_ul_header_fail;
+        mov rax, [r10 + 24];
+        shr rax, 32;                         // PDXB_D_OFF_FLAGS
+        and rax, 0x10;                       // PDXB_FLAG_ENCRYPTED
+        cmp rax, 0;
+        je mount_pw_ul_header_fail;
+
+        lea r11, [rip + mount_pw_req];
+        mov [r11 + 8], r13;                  // LPV_KEYD_REQ_PASS_LEN
+        mov [r11 + 16], rbx;                 // LPV_KEYD_REQ_VOL_SLOT
+        mov rax, [r10 + 8];
+        mov [r11 + 24], rax;                 // LPV_KEYD_REQ_UUID = superblock [8, 24)
+        mov rax, [r10 + 16];
+        mov [r11 + 32], rax;
+        xor rcx, rcx;
+      mount_pw_ul_copy:
+        mov rax, [r10 + rcx * 8 + 192];
+        mov [r11 + rcx * 8 + 40], rax;       // LPV_KEYD_REQ_KEYSLOT = superblock [192, 276)
+        add rcx, 1;
+        cmp rcx, 11;
+        jb mount_pw_ul_copy;
+        xor rax, rax;
+        mov_d [r11 + 124], rax;              // the 4 copied bytes past the key slot
+
+        lea rdi, [rip + _init_caps];
+        mov rsi, 1;                          // LPV_KEYD_OP_UNLOCK
+        lea rdx, [rip + mount_pw_req];
+        lea rcx, [rip + mount_pw_rep];
+        call lpv_keyd_call;                  // libpdx-volume keyd_wire.pdx
+        cmp rax, 0;                          // LPV_KEYD_OK
+        jne mount_pw_ul_refused;
+        lea r10, [rip + mount_pw_rep];
+        mov rax, [r10 + 16];                 // LPV_KEYD_REP_BODY
+        mov [rip + passphrase_wire_dek_row_id], rax;
+        xor r15, r15;
+        jmp mount_pw_ul_out;
+
+      mount_pw_ul_refused:
+        mov r15, 19;                         // MR_RESULT_WRONG_PASSPHRASE
+        cmp rax, 5;                          // LPV_KEYD_PASSPHRASE
+        je mount_pw_ul_out;
+        mov r15, 27;                         // MR_RESULT_KEYD_FAILED
+        jmp mount_pw_ul_out;
+      mount_pw_ul_header_fail:
+        mov r15, 26;                         // MR_RESULT_KEY_HEADER_FAILED
+      mount_pw_ul_out:
+        lea rdi, [rip + mount_pw_req];
+        mov rsi, 384;                        // LPV_KEYD_REQ_BYTES
+        call passphrase_wire_wipe;
+        mov rax, r15;
+        pop r15;
+        pop r14;
+        pop r13;
+        pop r12;
+        pop rbx;
         ret;
       }
     }

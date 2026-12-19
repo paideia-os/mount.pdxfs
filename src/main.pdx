@@ -502,8 +502,8 @@ module Main = structure {
         jmp mount_main_exit;
 
       mount_main_passphrase:
-        // --passphrase-fd: the passphrase is read and wiped, but KEK derivation runs in no
-        // ring-3 tool image (design/pdxfs/kek-derivation-home.md), so the mount stops here.
+        // --passphrase-fd: keyd seals the volume's K_blk before sys_mount, which finds the row from the
+        // volume (paideia-os sys-dek-seal-abi.md §4). A refusal stops the mount.
         mov rax, rbx;
         and rax, 0x80;                       // Argv::PA_FLAG_PASSPHRASE_FD_SET
         cmp rax, 0;
@@ -512,13 +512,20 @@ module Main = structure {
         mov rdi, [r14 + 32];                 // Argv::PA_OFF_PASSPHRASE_FD
         lea rsi, [rip + mount_pw_len];
         call passphrase_wire_read;           // src/passphrase_wire.pdx
-        mov r14, 24;                         // MR_RESULT_KDF_UNAVAILABLE
-        cmp rax, 0;                          // PassphraseWire::PW_OK
-        je mount_main_pw_wipe;
         mov r14, 25;                         // MR_RESULT_PASSPHRASE_READ_FAILED
-      mount_main_pw_wipe:
-        lea rdi, [rip + mount_pw_passphrase_scratch];
-        mov rsi, 256;                        // PassphraseWire::PW_PASSPHRASE_MAX_LEN
+        cmp rax, 0;                          // PassphraseWire::PW_OK
+        jne mount_main_pw_refuse;
+        mov rdi, [rip + mount_narrowed_slot];
+        lea rax, [rip + mount_argv_out];
+        mov rsi, [rax + 40];                 // Argv::PA_OFF_KEY_HEADER_PTR
+        mov rdx, [rip + mount_pw_len];
+        call passphrase_wire_unlock;
+        cmp rax, 0;
+        je mount_main_mount_op;
+        mov r14, rax;
+      mount_main_pw_refuse:
+        lea rdi, [rip + mount_pw_req];
+        mov rsi, 384;                        // LPV_KEYD_REQ_BYTES
         call passphrase_wire_wipe;
         mov rdi, r15;
         mov rsi, r12;
@@ -631,11 +638,8 @@ module Main = structure {
         //      epilogue with the branch's real exit_status in rdi.
         //
         // Every branch's exit_status is 3 today (all three surfaces
-        // refuse cleanly at this landing). --passphrase-fd has NO M6
-        // branch here -- per the mode-dispatch comment above, it falls
-        // through to the legacy pipeline and its unlock hop is a future
-        // Phase-5 wiring (KERNEL GAP #P2 in src/passphrase_wire.pdx: no
-        // KIND_DEK cap yet).
+        // refuse cleanly at this landing). --passphrase-fd has no M6
+        // branch here: it unlocks in mount_main_passphrase, before sys_mount.
         // ==================================================================
 
       // ---- --all: DEP_ORDER_NOT_IMPL (#24C, dep_graph_wire) ------------

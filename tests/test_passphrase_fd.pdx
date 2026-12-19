@@ -1,5 +1,6 @@
-// --passphrase-fd parses into the flag and fd slot; an unreadable fd is PW_ERR_READ_FAILED;
-// the wipe zeroes the scratch. Returns 0 or the failing case.
+// --passphrase-fd and --key-header parse into their flags and slots; an unreadable fd is
+// PW_ERR_READ_FAILED; the wipe zeroes the request; an unlock without a readable encrypted header is
+// KEY_HEADER_FAILED before any IPC and leaves the request zero. Returns 0 or the failing case.
 
 module TestPassphraseFd = structure {
 
@@ -8,15 +9,17 @@ module TestPassphraseFd = structure {
   pub let tpf_argv_str2 : [u8; 2]  = "5\0"
   pub let tpf_argv_str3 : [u8; 15] = "cap:volume:0x7\0"
   pub let tpf_argv_str4 : [u8; 7]  = "/mnt/z\0"
+  pub let tpf_argv_str5 : [u8; 13] = "--key-header\0"
+  pub let tpf_argv_str6 : [u8; 17] = "/nonexistent/k.h\0"
 
-  pub let mut tpf_argv_vec : [u64; 5] = uninit @align(8)
+  pub let mut tpf_argv_vec : [u64; 7] = uninit @align(8)
   pub let mut tpf_parsed   : [u8; 48] = uninit @align(8)
   pub let mut tpf_len      : u64 = uninit @align(8)
 
-  pub let test_passphrase_fd : () -> u64 !{mem, sysreg} @{fs} =
+  pub let test_passphrase_fd : () -> u64 !{mem, sysreg} @{fs, cap, sched} =
     fn () -> unsafe {
-      effects: {mem, sysreg}, capabilities: {fs},
-      justification: "The only syscall is a read on fd -1, which fails the same way on the host and in the OS.",
+      effects: {mem, sysreg}, capabilities: {fs, cap, sched},
+      justification: "The syscalls are a read on fd -1 and an open of a missing path, which fail the same way on the host and in the OS.",
       block: {
         push rbx;
         lea r11, [rip + tpf_argv_vec];
@@ -30,9 +33,13 @@ module TestPassphraseFd = structure {
         mov [r11 + 24], rax;
         lea rax, [rip + tpf_argv_str4];
         mov [r11 + 32], rax;
+        lea rax, [rip + tpf_argv_str5];
+        mov [r11 + 40], rax;
+        lea rax, [rip + tpf_argv_str6];
+        mov [r11 + 48], rax;
 
         mov rbx, 1;
-        mov rdi, 5;
+        mov rdi, 7;
         lea rsi, [rip + tpf_argv_vec];
         lea rdx, [rip + tpf_parsed];
         call argv_parse;
@@ -48,6 +55,14 @@ module TestPassphraseFd = structure {
         mov rax, [r11 + 32];             // Argv::PA_OFF_PASSPHRASE_FD
         cmp rax, 5;
         jne tpf_fail;
+        mov rax, [r11 + 0];
+        and rax, 0x100;                  // Argv::PA_FLAG_KEY_HEADER_SET
+        cmp rax, 0x100;
+        jne tpf_fail;
+        mov rax, [r11 + 40];             // Argv::PA_OFF_KEY_HEADER_PTR
+        lea r10, [rip + tpf_argv_str6];
+        cmp rax, r10;
+        jne tpf_fail;
 
         mov rbx, 3;
         mov rdi, 0xFFFFFFFFFFFFFFFF;     // no such fd
@@ -57,18 +72,41 @@ module TestPassphraseFd = structure {
         jne tpf_fail;
 
         mov rbx, 4;
-        lea r10, [rip + mount_pw_passphrase_scratch];
+        lea r10, [rip + mount_pw_req];
         mov rax, 0x4141414141414141;
-        mov [r10 + 0], rax;
-        mov [r10 + 248], rax;
-        lea rdi, [rip + mount_pw_passphrase_scratch];
-        mov rsi, 256;
+        mov [r10 + 128], rax;            // LPV_KEYD_REQ_PASS
+        mov [r10 + 376], rax;
+        lea rdi, [rip + mount_pw_req];
+        mov rsi, 384;                    // LPV_KEYD_REQ_BYTES
         call passphrase_wire_wipe;
-        lea r10, [rip + mount_pw_passphrase_scratch];
-        mov rax, [r10 + 0];
-        mov rcx, [r10 + 248];
+        lea r10, [rip + mount_pw_req];
+        mov rax, [r10 + 128];
+        mov rcx, [r10 + 376];
         or rax, rcx;
         cmp rax, 0;
+        jne tpf_fail;
+
+        mov rbx, 5;
+        lea r10, [rip + mount_pw_req];
+        mov rax, 0x4141414141414141;
+        mov [r10 + 128], rax;
+        mov rdi, 7;                      // volume slot
+        lea rsi, [rip + tpf_argv_str6];  // no such header
+        mov rdx, 8;
+        call passphrase_wire_unlock;
+        cmp rax, 26;                     // MR_RESULT_KEY_HEADER_FAILED
+        jne tpf_fail;
+        lea r10, [rip + mount_pw_req];
+        mov rax, [r10 + 128];
+        cmp rax, 0;
+        jne tpf_fail;
+
+        mov rbx, 6;
+        mov rdi, 7;
+        xor rsi, rsi;                    // no --key-header
+        mov rdx, 8;
+        call passphrase_wire_unlock;
+        cmp rax, 26;
         jne tpf_fail;
 
         xor rax, rax;

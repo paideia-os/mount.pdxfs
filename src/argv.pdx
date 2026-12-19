@@ -23,9 +23,9 @@
 //      matching pre-shim behaviour -- the "unset" sentinel that
 //      distinguishes "left unset" from "explicitly set to fd 0" for
 //      the passphrase-fd unlock hop.
-//   2. Calls `flag_spec_reset()`, then `flag_spec_register()` eight
+//   2. Calls `flag_spec_reset()`, then `flag_spec_register()` nine
 //      times -- once per mount.pdxfs long flag, binding each name to
-//      a value kind (`FKIND_BOOL` / `FKIND_INT`) and a caller-chosen
+//      a value kind (`FKIND_BOOL` / `FKIND_INT` / `FKIND_STR`) and a caller-chosen
 //      numeric ID from the FID_* space this module owns.
 //   3. Calls `parsed_args_reset()`.
 //   4. Calls `parse_argv(argv+8, argc-1)` -- +8/-1 skips argv[0].
@@ -96,7 +96,7 @@ module Argv = structure {
   pub let PA_OFF_MOUNT_POINT_PTR : u64 = 16
   pub let PA_OFF_SNAPSHOT_SLOT   : u64 = 24
   pub let PA_OFF_PASSPHRASE_FD   : u64 = 32
-  pub let PA_OFF_RESERVED_M6     : u64 = 40
+  pub let PA_OFF_KEY_HEADER_PTR  : u64 = 40   // --key-header <path>, else 0
   pub let PA_STRUCT_BYTES        : u64 = 48
 
   // --- ParsedArgv.flags bit assignments (unchanged from v1.1.2). --------
@@ -108,6 +108,7 @@ module Argv = structure {
   pub let PA_FLAG_SNAPSHOT_LIST     : u64 = 0x20
   pub let PA_FLAG_SNAPSHOT_SET      : u64 = 0x40
   pub let PA_FLAG_PASSPHRASE_FD_SET : u64 = 0x80
+  pub let PA_FLAG_KEY_HEADER_SET    : u64 = 0x100
 
   pub let ARGV_OK                       : u64 = 0
   pub let ARGV_ERR_MISSING_VOLUME_CAP   : u64 = 1
@@ -122,6 +123,7 @@ module Argv = structure {
   pub let FID_SNAPSHOT_LIST  : u64 = 105
   pub let FID_SNAPSHOT       : u64 = 106
   pub let FID_PASSPHRASE_FD  : u64 = 107
+  pub let FID_KEY_HEADER     : u64 = 108
 
   // --- Flag-name literals for flag_spec_register (NUL-terminated, no
   //     leading "--" -- libpdx-argv's parser strips the '--' prefix). ---
@@ -133,6 +135,7 @@ module Argv = structure {
   pub let mount_argv_name_snapshot_list  : [u8; 14] = "snapshot-list\0"
   pub let mount_argv_name_snapshot       : [u8; 9]  = "snapshot\0"
   pub let mount_argv_name_passphrase_fd  : [u8; 14] = "passphrase-fd\0"
+  pub let mount_argv_name_key_header     : [u8; 11] = "key-header\0"
 
   // ==========================================================================
   // argv_parse(argc, argv, out_ptr) -> u64
@@ -155,7 +158,7 @@ module Argv = structure {
   pub let argv_parse : (u64, u64, u64) -> u64 !{mem} @{} =
     fn (argc: u64) (argv: u64) (out_ptr: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "mount.pdxfs.ENH-030 (#25): argv_parse shim over libpdx-argv v1.1.0. Entry rsp%16=8 (post-call); pushes 5 callee-save regs (rbx/r12/r13/r14/r15) -> rsp%16=0 for every nested call site (flag_spec_reset, flag_spec_register x8, parsed_args_reset, parse_argv, parse_int_u64 x2). rbx holds the caller's out_ptr through every call; r12/r13 initially hold argc/argv (for the argv+8/argc-1 skip below) and are repurposed post-parse_argv to flag_count / loop index; r14 accumulates the flags mask; r15 is saved for register-count parity but unused past the parse. Zero-init pass: writes flags=0, volume_cap_ptr=0, mount_point_ptr=0, snapshot_slot=0, passphrase_fd=-1 (0xFFFFFFFFFFFFFFFF as u64 -- the i64 unset-sentinel staged through r10 because -1 is a u64 imm64), reserved=0 into the 48-byte out struct BEFORE any libpdx-argv call. Registration pass: eight flag_spec_register calls -- (ro,BOOL,100), (noexec,BOOL,101), (verbose,BOOL,102), (dry-run,BOOL,103), (all,BOOL,104), (snapshot-list,BOOL,105), (snapshot,INT,106), (passphrase-fd,INT,107). Parse: rdi=r13+8 (argv+8 skips argv[0]), rsi=r12-1 (argc-1); call parse_argv; return code IGNORED (see mkfs.pdxfs.ENH-030 for the permissive-posture rationale). Walk pass: r12=[flag_count], r13=0 (loop index), r14=0 (flags mask). Each iteration: r10=flag_ids[r13]; cmp against every FID_* in ascending order; on a match, either OR the matching PA_FLAG_* into r14 or read flag_values[r13] into the matching PA_OFF_* slot. --snapshot (FID_SNAPSHOT=106) ORs both PA_FLAG_SNAPSHOT_SET (0x40) AND PA_FLAG_RO (0x1) into r14 as 0x41 -- matches pre-shim v1.1.2's `or rax, 0x41` idiom that expresses the 'snap mount is RO' invariant per src/snapshot_wire.pdx. --snapshot and --passphrase-fd pipe their value strings through parse_int_u64 (Typed::parse_int_u64 return: rax=ok, rdx=val); on a parse failure the shim leaves the default in place and does not latch the presence bit (a mild behaviour change vs. the pre-shim `argv_parse_u64_dec` which always latched -- no test consults these presence bits on a malformed value). Post-walk: writes r14 into PA_OFF_FLAGS (+0). Positional pass: reads pos_count; pos_ptrs[0] -> PA_OFF_VOLUME_CAP_PTR (+8) if count >= 1; pos_ptrs[1] -> PA_OFF_MOUNT_POINT_PTR (+16) if count >= 2 -- mount.pdxfs takes exactly two positionals in the legacy surface. Relax-gates: if PA_FLAG_ALL (0x10) is set, neither positional is required -> ARGV_OK. Else if PA_FLAG_SNAPSHOT_SET (0x40) is set, only mount_point_ptr is required (volume-cap unused on the snap-mount path). Else volume_cap_ptr must be present or return ARGV_ERR_MISSING_VOLUME_CAP=1. Then if PA_FLAG_SNAPSHOT_LIST (0x20) is set, mount_point_ptr is not required -> ARGV_OK; else mount_point_ptr must be present or return ARGV_ERR_MISSING_MOUNT_POINT=2. Every relax-gate matches the pre-shim `mount_argv_ok_short`/`mount_argv_skip_volume_check`/`mount_argv_missing_*` logic byte-for-byte in return codes and precedence order. Epilogue pops r15/r14/r13/r12/rbx (reverse push order) then rets. No `add reg,[mem]`; no `test` mnemonic; every cmp reg,imm ≤ 0x7FFFFFFF. Labels prefixed mount_argv_.",
+      justification: "mount.pdxfs.ENH-030 (#25): argv_parse shim over libpdx-argv v1.1.0. Entry rsp%16=8 (post-call); pushes 5 callee-save regs (rbx/r12/r13/r14/r15) -> rsp%16=0 for every nested call site (flag_spec_reset, flag_spec_register x9, parsed_args_reset, parse_argv, parse_int_u64 x2). rbx holds the caller's out_ptr through every call; r12/r13 initially hold argc/argv (for the argv+8/argc-1 skip below) and are repurposed post-parse_argv to flag_count / loop index; r14 accumulates the flags mask; r15 is saved for register-count parity but unused past the parse. Zero-init pass: writes flags=0, volume_cap_ptr=0, mount_point_ptr=0, snapshot_slot=0, passphrase_fd=-1 (0xFFFFFFFFFFFFFFFF as u64 -- the i64 unset-sentinel staged through r10 because -1 is a u64 imm64), key_header_ptr=0 into the 48-byte out struct BEFORE any libpdx-argv call. Registration pass: nine flag_spec_register calls -- (ro,BOOL,100), (noexec,BOOL,101), (verbose,BOOL,102), (dry-run,BOOL,103), (all,BOOL,104), (snapshot-list,BOOL,105), (snapshot,INT,106), (passphrase-fd,INT,107), (key-header,STR,108). Parse: rdi=r13+8 (argv+8 skips argv[0]), rsi=r12-1 (argc-1); call parse_argv; return code IGNORED (see mkfs.pdxfs.ENH-030 for the permissive-posture rationale). Walk pass: r12=[flag_count], r13=0 (loop index), r14=0 (flags mask). Each iteration: r10=flag_ids[r13]; cmp against every FID_* in ascending order; on a match, either OR the matching PA_FLAG_* into r14 or read flag_values[r13] into the matching PA_OFF_* slot. --snapshot (FID_SNAPSHOT=106) ORs both PA_FLAG_SNAPSHOT_SET (0x40) AND PA_FLAG_RO (0x1) into r14 as 0x41 -- matches pre-shim v1.1.2's `or rax, 0x41` idiom that expresses the 'snap mount is RO' invariant per src/snapshot_wire.pdx. --snapshot and --passphrase-fd pipe their value strings through parse_int_u64 (Typed::parse_int_u64 return: rax=ok, rdx=val); on a parse failure the shim leaves the default in place and does not latch the presence bit (a mild behaviour change vs. the pre-shim `argv_parse_u64_dec` which always latched -- no test consults these presence bits on a malformed value). Post-walk: writes r14 into PA_OFF_FLAGS (+0). Positional pass: reads pos_count; pos_ptrs[0] -> PA_OFF_VOLUME_CAP_PTR (+8) if count >= 1; pos_ptrs[1] -> PA_OFF_MOUNT_POINT_PTR (+16) if count >= 2 -- mount.pdxfs takes exactly two positionals in the legacy surface. Relax-gates: if PA_FLAG_ALL (0x10) is set, neither positional is required -> ARGV_OK. Else if PA_FLAG_SNAPSHOT_SET (0x40) is set, only mount_point_ptr is required (volume-cap unused on the snap-mount path). Else volume_cap_ptr must be present or return ARGV_ERR_MISSING_VOLUME_CAP=1. Then if PA_FLAG_SNAPSHOT_LIST (0x20) is set, mount_point_ptr is not required -> ARGV_OK; else mount_point_ptr must be present or return ARGV_ERR_MISSING_MOUNT_POINT=2. Every relax-gate matches the pre-shim `mount_argv_ok_short`/`mount_argv_skip_volume_check`/`mount_argv_missing_*` logic byte-for-byte in return codes and precedence order. Epilogue pops r15/r14/r13/r12/rbx (reverse push order) then rets. No `add reg,[mem]`; no `test` mnemonic; every cmp reg,imm ≤ 0x7FFFFFFF. Labels prefixed mount_argv_.",
       block: {
         push rbx;
         push r12;
@@ -175,9 +178,9 @@ module Argv = structure {
         mov [rbx + 24], rax;                // snapshot_slot = 0
         mov r10, 0xFFFFFFFFFFFFFFFF;        // i64 -1 (unset sentinel)
         mov [rbx + 32], r10;                // passphrase_fd = -1
-        mov [rbx + 40], rax;                // reserved = 0
+        mov [rbx + 40], rax;                // key_header_ptr = 0
 
-        // ---- Register the 8 flags with libpdx-argv's FlagSpec. ----------
+        // ---- Register the 9 flags with libpdx-argv's FlagSpec. ----------
         call flag_spec_reset;
 
         lea rdi, [rip + mount_argv_name_ro];
@@ -218,6 +221,10 @@ module Argv = structure {
         lea rdi, [rip + mount_argv_name_passphrase_fd];
         mov rsi, 2;                         // FKIND_INT
         mov rdx, 107;                       // FID_PASSPHRASE_FD
+        call flag_spec_register;
+        lea rdi, [rip + mount_argv_name_key_header];
+        mov rsi, 1;                         // FKIND_STR
+        mov rdx, 108;                       // FID_KEY_HEADER
         call flag_spec_register;
 
         // ---- Reset ParsedArgs bookkeeping + drive the parse. ------------
@@ -292,7 +299,7 @@ module Argv = structure {
 
       mount_argv_case_passphrase_fd:
         cmp r10, 107;                       // FID_PASSPHRASE_FD
-        jne mount_argv_walk_next;
+        jne mount_argv_case_key_header;
         lea r11, [rip + flag_values];
         mov rdi, [r11 + r13*8];
         call parse_int_u64;
@@ -300,6 +307,14 @@ module Argv = structure {
         je mount_argv_walk_next;
         mov [rbx + 32], rdx;                // passphrase_fd
         or r14, 0x80;                       // PA_FLAG_PASSPHRASE_FD_SET
+        jmp mount_argv_walk_next;
+      mount_argv_case_key_header:
+        cmp r10, 108;                       // FID_KEY_HEADER
+        jne mount_argv_walk_next;
+        lea r11, [rip + flag_values];
+        mov rax, [r11 + r13*8];
+        mov [rbx + 40], rax;                // key_header_ptr
+        or r14, 0x100;                      // PA_FLAG_KEY_HEADER_SET
 
       mount_argv_walk_next:
         add r13, 1;
