@@ -4,9 +4,9 @@
 **Current milestone:** M6 (libpdx-volume v1.1 API adoption) — **landed**;
 PFS-10 end-to-end `sys_mount` ABI adoption (paideia-os#2577) —
 **landed** at v1.1.5
-**Version:** 1.4.0 (paideia-os#2579: the mount names the volume by its cap; see CHANGELOG)
+**Version:** 1.5.0 (paideia-os#2579: `--passphrase-fd` reads the key slot from the volume; see CHANGELOG)
 
-- Open: an encrypted mount stops at `sys_mount` until PFS-11 (kernel probe and block decrypt for v2).
+- Open: keyd's UNLOCK is not bound to the volume it names until per-task cspaces (paideia-os `keyd-protocol.md`).
 
 **Previous:** 1.1.5 (PFS-10 / paideia-os#2577: adopt frozen path-based
 `sys_mount` ABI + real `PMT_OP_APPEND_ROW` end-to-end — closes the

@@ -1,6 +1,7 @@
 // --passphrase-fd and --key-header parse into their flags and slots; an unreadable fd is
-// PW_ERR_READ_FAILED; the wipe zeroes the request; an unlock without a readable encrypted header is
-// KEY_HEADER_FAILED before any IPC and leaves the request zero. Returns 0 or the failing case.
+// PW_ERR_READ_FAILED; the wipe zeroes the request; an unlock without a readable encrypted header, from a
+// file or from the volume, is KEY_HEADER_FAILED before any IPC and leaves the request zero.
+// Returns 0 or the failing case.
 
 module TestPassphraseFd = structure {
 
@@ -19,7 +20,7 @@ module TestPassphraseFd = structure {
   pub let test_passphrase_fd : () -> u64 !{mem, sysreg} @{fs, cap, sched} =
     fn () -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs, cap, sched},
-      justification: "The syscalls are a read on fd -1 and an open of a missing path, which fail the same way on the host and in the OS.",
+      justification: "The syscalls are a read on fd -1, an open of a missing path and sysno 151 on slot 256, which fail the same way on the host (there 151 is mlockall, and 256 no valid flag) and in the OS.",
       block: {
         push rbx;
         lea r11, [rip + tpf_argv_vec];
@@ -102,11 +103,18 @@ module TestPassphraseFd = structure {
         jne tpf_fail;
 
         mov rbx, 6;
-        mov rdi, 7;
-        xor rsi, rsi;                    // no --key-header
+        lea r10, [rip + mount_pw_req];
+        mov rax, 0x4141414141414141;
+        mov [r10 + 128], rax;
+        mov rdi, 256;                    // no --key-header, and a slot no cap holds
+        xor rsi, rsi;
         mov rdx, 8;
         call passphrase_wire_unlock;
         cmp rax, 26;
+        jne tpf_fail;
+        lea r10, [rip + mount_pw_req];
+        mov rax, [r10 + 128];
+        cmp rax, 0;
         jne tpf_fail;
 
         xor rax, rax;

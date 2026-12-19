@@ -1,5 +1,9 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.5.0 (paideia-os#2579)
+
+- Without `--key-header`, `--passphrase-fd` reads the key slot from the volume (paideia-os sysno 151, `vol_header`); a refusal is `KEY_HEADER_FAILED` (26).
+
 ## 1.4.0 (paideia-os#2579)
 
 - `sys_mount`'s dev_path is `cap:volume:0x<HHHH>`, the narrowed KIND_VOLUME slot (paideia-os `design/pdxfs/sys-mount-abi.md` §2.8). The `/dev/pdxvol<H>` form, which carried a device slot's low nibble, is gone, and so is the `VOL_OP_QUERY_DEVICE_SLOT` call before the mount.

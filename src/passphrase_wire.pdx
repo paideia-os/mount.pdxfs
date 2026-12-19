@@ -2,7 +2,8 @@
 //
 // The passphrase goes to keyd, which derives the KEK, unwraps the DEK and seals the volume's K_blk
 // into a KIND_DEK row (paideia-os design/pdxfs/keyd-protocol.md). No KDF and no key byte enters this
-// image. The key slot comes from --key-header until a kernel op serves a volume's v2 key slot.
+// image. The key slot comes from the volume's superblock head (paideia-os sysno 151, vol_header), or
+// from a detached --key-header file when one is named.
 
 module PassphraseWire = structure {
 
@@ -85,12 +86,12 @@ module PassphraseWire = structure {
 
   // passphrase_wire_unlock(volume_slot, header_path, passphrase_len) -> 0 | MountRecord result code
   //   0: keyd sealed the volume's K_blk (row in passphrase_wire_dek_row_id). Otherwise
-  //   KEY_HEADER_FAILED (no encrypted v2 superblock at header_path), WRONG_PASSPHRASE or KEYD_FAILED.
-  //   The request, passphrase included, is zero on return.
+  //   KEY_HEADER_FAILED (no encrypted v2 superblock at header_path, or from the volume when header_path
+  //   is 0), WRONG_PASSPHRASE or KEYD_FAILED. The request, passphrase included, is zero on return.
   pub let passphrase_wire_unlock : (u64, u64, u64) -> u64 !{mem, sysreg} @{fs, cap, sched} =
     fn (volume_slot: u64) (header_path: u64) (passphrase_len: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {fs, cap, sched},
-      justification: "Copies the public key slot (uuid, wrapped DEK, salt, nonce, epoch) from the header's superblock into keyd's request beside the passphrase. Five pushes keep the calls aligned.",
+      justification: "Copies the public key slot (uuid, wrapped DEK, salt, nonce, epoch) from the superblock head, the header file's or the volume's, into keyd's request beside the passphrase. Five pushes keep the calls aligned.",
       block: {
         push rbx;
         push r12;
@@ -101,7 +102,7 @@ module PassphraseWire = structure {
         mov r12, rsi;
         mov r13, rdx;
         cmp r12, 0;
-        je mount_pw_ul_header_fail;
+        je mount_pw_ul_from_volume;
 
         mov rdi, r12;
         xor rsi, rsi;                        // O_RDONLY
@@ -120,6 +121,17 @@ module PassphraseWire = structure {
         mov rdi, r12;
         mov rax, 3;                          // sys_close
         syscall;
+        jmp mount_pw_ul_have_head;
+
+      mount_pw_ul_from_volume:
+        mov rdi, rbx;
+        lea rsi, [rip + mount_pw_header];
+        mov rdx, 512;
+        mov rax, 151;                        // sys_vol_header: superblock [0, 276) under the volume cap's gate
+        syscall;
+        mov r14, rax;
+
+      mount_pw_ul_have_head:
         cmp r14, 276;                        // through epoch_counter (PDXB_D_OFF_EPOCH_COUNTER + 8)
         jl mount_pw_ul_header_fail;
 
