@@ -397,11 +397,12 @@ module Elevate = structure {
   pub let mount_elevate : () -> u64 !{mem, sysreg} @{cap, sched} =
     fn () -> unsafe {
       effects: {mem, sysreg}, capabilities: {cap, sched},
-      justification: "Only the broker's grant lets the elevated mint run; every other answer of the client refuses it, and leaves nothing held.",
+      justification: "Only the broker's grant lets the elevated mint run; every other answer of the client refuses it, and leaves nothing held. A grant already held is reused, not asked for again.",
       block: {
+        mov rax, [rip + mount_elev_held];
+        cmp rax, 0;
+        jne mount_elev_held_already;
         sub rsp, 8;
-        xor rax, rax;
-        mov [rip + mount_elev_held], rax;
         mov rdi, ELVU_KIND_MOUNT_ROOT;
         xor rsi, rsi;                        // the kind takes no key
         mov rdx, ELV_CAP_R_MOUNT;            // the window: ElevateRequest's mount ceiling
@@ -418,6 +419,9 @@ module Elevate = structure {
         ret;
       mount_elev_denied:
         xor rax, rax;                        // MOUNT_ELEV_DENY
+        ret;
+      mount_elev_held_already:
+        mov rax, 1;                          // MOUNT_ELEV_GRANT
         ret
       }
     }

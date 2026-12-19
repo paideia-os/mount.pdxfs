@@ -337,6 +337,11 @@ module Main = structure {
 
         mov r14, rax;                        // r14 = mpc_class (survives three nested calls; r14 has been dead since Phase 2's ParsedArgv-struct loads completed)
 
+        // The tier is refused before any device work, so a missing grant is reported as such.
+        call mount_elevate;
+        cmp rax, 1;                          // MOUNT_ELEV_GRANT
+        jne mount_main_m22_no_elevate;
+
         // ---- PFS-11 Step 1: resolve <volume-cap> URI first (was
         //      skipped at M6-002 since dev_cap was 0). ------------------
         mov rdi, r15;                        // volume_cap_ptr

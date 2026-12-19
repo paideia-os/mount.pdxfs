@@ -1,5 +1,9 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.7.1
+
+- `_start` asks the broker before the volume and device resolve, so a system-tier mount without a grant reports `NO_ELEVATE` again rather than `DEV_RESOLVER_FAILED`; `mount_elevate` reuses a grant it already holds.
+
 ## 1.7.0 (paideia-os#2797)
 
 - A system-tier or cross-user mount asks svc.elevate-broker for `ELVU_KIND_MOUNT_ROOT` (`Elevate::mount_elevate`, libpdx-elevate 3.1's `elevate_user_request`) on `_init_caps` slots 25/26 (reply endpoint 29); `mint_wire_invoke` re-checks the grant before `vol_kind_mint_elevate`, passes it the broker send cap's slot, and releases the grant on every exit. Anything but a grant is `MR_RESULT_NO_ELEVATE`, as before.
