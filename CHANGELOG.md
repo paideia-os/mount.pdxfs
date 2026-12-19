@@ -1,5 +1,9 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.5.1 (paideia-os#2579)
+
+- A `--passphrase-fd` mount that fails after keyd sealed drops the volume's K_blk rows (paideia-os sysno 152, `dek_scrub`) before it reports, so it leaks no `KIND_DEK` row.
+
 ## 1.5.0 (paideia-os#2579)
 
 - Without `--key-header`, `--passphrase-fd` reads the key slot from the volume (paideia-os sysno 151, `vol_header`); a refusal is `KEY_HEADER_FAILED` (26).

@@ -552,6 +552,12 @@ module Main = structure {
         cmp rax, 0;                          // MOUNT_OP_OK
         je mount_main_success;
 
+        // A failed mount leaves no K_blk row behind (paideia-os design/pdxfs/sys-dek-seal-abi.md §12).
+        mov rdi, [rip + mount_narrowed_slot];
+        mov rsi, rbx;
+        mov rdx, rax;
+        call passphrase_wire_release;        // src/passphrase_wire.pdx; rax = mount_op_invoke's result
+
         // ---- PFS-11 (#2578): MOUNT_OP_ERR_RESOLVER (2) -- the user-tier
         //      dev_path construction's VOL_OP_QUERY_DEVICE_SLOT refused
         //      BEFORE sys_mount; mount_raw_errno_out is 0 and classify

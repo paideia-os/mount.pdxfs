@@ -13,7 +13,7 @@
 # for the call sites each declared kind below backs.
 
 !KIND_USER                0x001   # invoker attribution (audit + elevate identity)
-!KIND_VOLUME              0x009   # R_VOL_INVOKE: sys_mount names the volume by this cap (QUERY_* ops for the elevate path); R_VOL_READ: keyd's sys_dek_seal against it (--passphrase-fd)
+!KIND_VOLUME              0x009   # R_VOL_INVOKE: sys_mount names the volume by this cap (QUERY_* ops for the elevate path), and dek_scrub drops its keys after a failed mount; R_VOL_READ: keyd's sys_dek_seal against it (--passphrase-fd)
 !KIND_PDXFS_MOUNT_TABLE   0x004   # APPEND_ROW after a successful mount (mount_op.pdx)
  KIND_IPC_ENDPOINT        0x001   # semantic-pipe stdout (pipe_wire.pdx; svc.schema-registry not yet live, deferred)
  KIND_IPC_ENDPOINT        0x00B   # keyd: send on endpoint 25 (slot 18), receive on reply endpoint 26 (slot 19); _init_caps in passphrase_wire.pdx

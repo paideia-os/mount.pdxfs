@@ -4,7 +4,7 @@
 **Current milestone:** M6 (libpdx-volume v1.1 API adoption) — **landed**;
 PFS-10 end-to-end `sys_mount` ABI adoption (paideia-os#2577) —
 **landed** at v1.1.5
-**Version:** 1.5.0 (paideia-os#2579: `--passphrase-fd` reads the key slot from the volume; see CHANGELOG)
+**Version:** 1.5.1 (paideia-os#2579: a failed `--passphrase-fd` mount drops the K_blk rows keyd sealed; see CHANGELOG)
 
 - Open: keyd's UNLOCK is not bound to the volume it names until per-task cspaces (paideia-os `keyd-protocol.md`).
 

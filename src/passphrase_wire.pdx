@@ -84,6 +84,27 @@ module PassphraseWire = structure {
       }
     }
 
+  // passphrase_wire_release(volume_slot, flags, rc) -> rc: once a mount fails, drops the K_blk rows keyd sealed for
+  //   the volume (paideia-os sysno 152, dek_scrub) when --passphrase-fd unlocked it.
+  pub let passphrase_wire_release : (u64, u64, u64) -> u64 !{sysreg} @{cap} =
+    fn (volume_slot: u64) (flags: u64) (rc: u64) -> unsafe {
+      effects: {sysreg}, capabilities: {cap},
+      justification: "The scrub's result is dropped: the record reports the mount's failure, and a volume left mounted keeps its rows for umount. rbx keeps rc across the syscall.",
+      block: {
+        push rbx;
+        mov rbx, rdx;
+        and rsi, 0x80;                       // Argv::PA_FLAG_PASSPHRASE_FD_SET: keyd sealed for this mount
+        cmp rsi, 0;
+        je mount_pw_rl_out;
+        mov rax, 152;                        // sys_dek_scrub(volume_slot)
+        syscall;
+      mount_pw_rl_out:
+        mov rax, rbx;
+        pop rbx;
+        ret;
+      }
+    }
+
   // passphrase_wire_unlock(volume_slot, header_path, passphrase_len) -> 0 | MountRecord result code
   //   0: keyd sealed the volume's K_blk (row in passphrase_wire_dek_row_id). Otherwise
   //   KEY_HEADER_FAILED (no encrypted v2 superblock at header_path, or from the volume when header_path
