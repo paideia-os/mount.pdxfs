@@ -34,7 +34,7 @@
 format-version:      1
 manifest-schema:     paideia-manifest-pdxsig@1
 package-name:        mount.pdxfs
-package-version:     1.7.1
+package-version:     1.7.2
 package-release:     R90-XREPO-M6-fix22
 package-license:     MIT
 source-repo:         https://github.com/paideia-os/mount.pdxfs

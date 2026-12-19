@@ -813,6 +813,7 @@ module Main = structure {
         mov r9, 18;                          // MR_RESULT_SNAPSHOT_NOT_FROZEN
 
       mount_main_m6_sm_emit:
+        mov r14, r9;                         // the exit choice reads it after the emit call, which r9 does not survive
         // volume_cap_ptr is not on the --snapshot= surface; substitute.
         mov rdi, r15;
         cmp rdi, 0;
@@ -825,13 +826,13 @@ module Main = structure {
         lea rsi, [rip + mount_main_lit_none];
       mount_main_m6_sm_have_mp:
         mov rdx, rbx;                        // flags
-        mov rcx, r9;                         // result_code from SW-map
+        mov rcx, r14;                        // result_code from SW-map
         xor r8, r8;                          // mount_id unused
         call mount_pipe_emit_result;
 
         mov rdi, r13;                        // audit_id
         // exit_status: 0 on OK (unreachable today), 3 on every refusal.
-        cmp r9, 1;                           // MR_RESULT_OK
+        cmp r14, 1;                          // MR_RESULT_OK
         je mount_main_m6_sm_exit_ok;
         mov rsi, 3;
         call mount_audit_commit;

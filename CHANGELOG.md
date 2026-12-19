@@ -1,5 +1,10 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.7.2
+
+- `_start`'s `--snapshot=` path keeps its result code in r14 across `mount_pipe_emit_result`, which clobbers r9, so the exit status follows the code it emitted.
+- `PDX_TOOL_VERSION` matches the release.
+
 ## 1.7.1
 
 - `_start` asks the broker before the volume and device resolve, so a system-tier mount without a grant reports `NO_ELEVATE` again rather than `DEV_RESOLVER_FAILED`; `mount_elevate` reuses a grant it already holds.
