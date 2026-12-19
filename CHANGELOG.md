@@ -4,6 +4,7 @@
 
 - `--pivot`: after a successful mount, the volume becomes `/` through paideia-os sysno 153, `root_pivot` (`design/pdxfs/encrypted-root-designation.md`). New result codes `PIVOTED` (29, with `mount_id`) and `PIVOT_REFUSED` (30, exit 3; the volume stays mounted and stderr names the errno).
 - `_init_caps` seeds slot 24, `KIND_ROOT_PIVOT` (0x1E9) with `R_ROOT_PIVOT`, which the kernel finds by owner.
+- The kernel pivots only to the root the boot chose, so any other volume is `PIVOT_REFUSED` with errno 13.
 
 ## 1.5.1 (paideia-os#2579)
 
