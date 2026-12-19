@@ -4,7 +4,7 @@
 **Current milestone:** M6 (libpdx-volume v1.1 API adoption) — **landed**;
 PFS-10 end-to-end `sys_mount` ABI adoption (paideia-os#2577) —
 **landed** at v1.1.5
-**Version:** 1.6.0 (paideia-os#2579: `--pivot` makes the mounted volume `/`; see CHANGELOG)
+**Version:** 1.7.0 (paideia-os#2797: system-tier mounts ask the elevate broker through libpdx-elevate's ring-3 client; see CHANGELOG)
 
 - Open: keyd's UNLOCK is not bound to the volume it names until per-task cspaces (paideia-os `keyd-protocol.md`).
 

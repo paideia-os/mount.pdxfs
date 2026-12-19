@@ -15,15 +15,22 @@ module PassphraseWire = structure {
   // reply endpoint 26
   // (paideia-os design/capabilities/loader-seeded-slot-allocation.md). lpv_keyd_call reads both here.
   // Slot 24: KIND_ROOT_PIVOT (0x1E9) with R_ROOT_PIVOT, which paideia-os root_pivot finds by owner (--pivot).
-  pub let _init_caps_count : u64 = 3
-  pub let _init_caps : [u64; 6] = [
+  // Slot 25: send on the elevate broker's endpoint 16; slot 26: receive on this image's reply endpoint 29.
+  // Elevate::mount_elevate passes this pair, MOUNT_ELEV_SEED_OFF bytes in, as libpdx-elevate's seed.
+  pub let _init_caps_count : u64 = 5
+  pub let _init_caps : [u64; 10] = [
     0x0000000A00050012,
     0x0000000000000019,
     0x0000000900050013,
     0x000000000001001A,
     0x0000000101E90018,
-    0x0000000000000000
+    0x0000000000000000,
+    0x0000000A00050019,
+    0x0000000000000010,
+    0x000000090005001A,
+    0x000000000001001D
   ]
+  pub let MOUNT_ELEV_SEED_OFF : u64 = 48
 
   // keyd's request (LPV_KEYD_REQ_BYTES): the passphrase is read straight into LPV_KEYD_REQ_PASS.
   pub let mut mount_pw_req    : [u8; 384] = uninit @align(8)

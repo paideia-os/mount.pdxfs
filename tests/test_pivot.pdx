@@ -51,7 +51,7 @@ module TestPivot = structure {
 
         mov rbx, 3;
         mov rax, [rip + _init_caps_count];
-        cmp rax, 3;
+        cmp rax, 5;                      // keyd's pair, the pivot cap, the elevate broker's pair
         jne tpv_fail;
         lea r11, [rip + _init_caps];
         mov rax, [r11 + 32];

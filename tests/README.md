@@ -31,7 +31,7 @@ one call at a time: it builds a synthetic argv array (or feeds a
 hand-written `<mount-point>` / `<volume-cap>` string directly) into
 `Argv::argv_parse`, then walks the SAME sequence of real, linked entry
 points `src/main.pdx`'s `_start` calls in the SAME order —
-`Elevate::mount_point_class`, `Elevate::mount_elev_require_system`,
+`Elevate::mount_point_class`, `Elevate::mount_elevate` (over a stand-in client),
 `VolumeCap::volume_cap_resolve`, `MountOp::mount_op_invoke`,
 `MountRecord::mount_record_classify_mount_errno` — asserting on each
 one's real return value, and returns a `u64` status instead of the
@@ -87,11 +87,10 @@ own calls into `argv.pdx` / `elevate.pdx` / `volume_cap.pdx` /
   nonzero code per failing assertion otherwise.
 - **`test_elevate_system.pdx`** (M4-002, #12) — same pipeline for
   `/system/foo`. Asserts `mount_point_class` returns `MPC_SYSTEM_PATH`
-  and `mount_elev_require_system` returns `MOUNT_ELEV_DENY` (the only
-  value reachable at this landing — see `src/elevate.pdx`'s own module
-  header for the fail-closed posture), which is exactly the
-  `result_code: ELEVATION_STUB` `main.pdx`'s own dispatch would emit for
-  this input. Returns `0` on match, a distinct nonzero code otherwise.
+  and `mount_elevate` returns `MOUNT_ELEV_DENY` for any answer but a
+  grant, over a stand-in for libpdx-elevate's client (`// host-test:
+  wrap`); a grant names the sidecar's broker pair and is re-checked and
+  released. Returns `0` on match, a distinct nonzero code otherwise.
 - **`test_failure_matrix.pdx`** (M4-003, #13) — four deliberately-invalid
   or elevate/kernel-gated inputs, each asserted against a DIFFERENT
   `MR_RESULT_*` code the real pipeline would select: a malformed
@@ -102,7 +101,7 @@ own calls into `argv.pdx` / `elevate.pdx` / `volume_cap.pdx` /
   (`MR_RESULT_ENOSYS`). Returns `0` if all four match, else the 1-based
   ordinal of the first case that failed.
 - **`test_elevate_timeout.pdx`** (M4-004, #14) — **STUB**. No caller in
-  this repo (`src/elevate.pdx`'s `mount_elev_require_system`) ever
+  this repo (`src/elevate.pdx`'s `mount_elevate`) ever
   actually dispatches an `elevate_client_acquire` / `elevate_client_
   request_ex` call — the fail-closed posture (module header,
   `src/elevate.pdx`) means there is no wired timeout path to exercise at
@@ -121,7 +120,7 @@ own calls into `argv.pdx` / `elevate.pdx` / `volume_cap.pdx` /
 
 - **M4-001 / M4-002 / M4-003** are fully self-contained today: all three
   drivers exercise real, non-stub bodies (`argv_parse`, `mount_point_
-  class`, `mount_elev_require_system`, `volume_cap_resolve`, `mount_op_
+  class`, `mount_elevate`, `volume_cap_resolve`, `mount_op_
   invoke`, `mount_record_classify_mount_errno`) entirely through `.bss`
   and caller-supplied pointers, with no real kernel dependency beyond
   the syscalls those bodies themselves issue transparently. A future

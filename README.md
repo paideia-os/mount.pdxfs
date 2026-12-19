@@ -80,11 +80,10 @@ plus the six M6 codes 16..21 plus `MINT_FAILED = 22` added at
   wire.pdx`), one shared `audit_id` per invocation. The kernel-side
   audit-journal broker dispatch is confirmed stubbed, so every call may
   no-op at the daemon today.
-- **`libpdx-elevate`** (`paideia-satellites/libpdx-elevate`,
-  v1.1.0-in-progress) — real, mature library, but NOT dispatched: `src/
-  elevate.pdx`'s `mount_elev_require_system` is a documented fail-closed
-  stub pending a real `KIND_ELEVATE_CHANNEL` broker-endpoint cap this
-  repo does not hold.
+- **`libpdx-elevate`** (>= 3.1.0) — its ring-3 `ElevateUser`:
+  `src/elevate.pdx`'s `mount_elevate` asks svc.elevate-broker for
+  `ELVU_KIND_MOUNT_ROOT` on the broker caps `_init_caps` seeds, before a
+  system-tier mint.
 - **`libpdx-semantic-pipe`** (v1.0.0, real + released) — NOT linked
   (`src/pipe_wire.pdx`): `Registry::bind_by_name` is confirmed inert
   (`paideia-os#2000`). Every `PdxFsMountRecord@0.1` this tool emits is a

@@ -1,5 +1,8 @@
-// A /system mount point parses, classifies as MPC_SYSTEM_PATH and is denied without a broker.
-// Returns 0 or the failing case.
+// A /system mount point parses and classifies as MPC_SYSTEM_PATH; mount_elevate asks the broker for
+// R_MOUNT_ROOT on the sidecar's elevate pair and refuses anything but a grant; a grant is re-checked
+// and given up. The client is a stand-in: on the host it would issue Linux syscalls.
+// Each returns 0 or the failing case.
+// host-test: wrap elevate_user_request elevate_user_require
 
 module TestElevateSystem = structure {
 
@@ -9,6 +12,35 @@ module TestElevateSystem = structure {
 
   pub let mut tes_argv_vec : [u64; 3] = uninit @align(8)
   pub let mut tes_parsed   : [u8; 48] = uninit @align(8)   // Argv::ParsedArgv
+  pub let mut _tes_kind     : u64 = uninit @align(8)        // what the last request named
+  pub let mut _tes_seed     : u64 = uninit @align(8)
+  pub let mut _tes_requires : u64 = uninit @align(8)
+  pub let mut _tes_rq_rc    : u64 = uninit @align(8)        // the stand-in request's answer
+
+  pub let __wrap_elevate_user_request : (u64, u64, u64, u64, u64) -> u64 !{mem} @{} =
+    fn (kind: u64) (key: u64) (window_ns: u64) (seed: u64) (grant: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Records the kind and seed and answers as the case set it.",
+      block: {
+        mov [rip + _tes_kind], rdi;
+        mov [rip + _tes_seed], rcx;
+        mov rax, [rip + _tes_rq_rc];
+        ret
+      }
+    }
+
+  pub let __wrap_elevate_user_require : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (grant: u64) (kind: u64) (key: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Counts the re-check; the grant is live.",
+      block: {
+        mov rax, [rip + _tes_requires];
+        add rax, 1;
+        mov [rip + _tes_requires], rax;
+        xor eax, eax;
+        ret
+      }
+    }
 
   pub let test_elevate_system : () -> u64 !{mem} @{} =
     fn () -> unsafe {
@@ -40,17 +72,85 @@ module TestElevateSystem = structure {
         jne tes_fail;
 
         mov rbx, 3;
-        lea r11, [rip + tes_parsed];
-        mov rdi, [r11 + 16];
-        mov rsi, 1;
-        call mount_elev_require_system;
+        mov rax, ELVU_ERR_SEND;          // no broker reached
+        mov [rip + _tes_rq_rc], rax;
+        call mount_elevate;
         cmp rax, 0;                      // MOUNT_ELEV_DENY
+        jne tes_fail;
+        mov rbx, 4;
+        mov rax, ELVU_ERR_DENIED;
+        mov [rip + _tes_rq_rc], rax;
+        call mount_elevate;
+        cmp rax, 0;
+        jne tes_fail;
+        mov rbx, 5;
+        mov rax, [rip + mount_elev_held];
+        cmp rax, 0;
+        jne tes_fail;
+        mov rbx, 6;
+        mov rax, [rip + _tes_kind];
+        mov rcx, ELVU_KIND_MOUNT_ROOT;
+        cmp rax, rcx;
         jne tes_fail;
 
         xor rax, rax;
         pop rbx;
         ret;
       tes_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+
+  // The seed is the sidecar's fourth and fifth entries: a send cap on the broker's endpoint, then a
+  // receive cap, the shape elevate_user_request accepts.
+  pub let test_elevate_system_granted : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "rbx holds the case number.",
+      block: {
+        push rbx;
+        xor eax, eax;
+        mov [rip + _tes_rq_rc], rax;     // ELVU_OK
+        mov [rip + _tes_requires], rax;
+        mov rbx, 1;
+        call mount_elevate;
+        cmp rax, 1;                      // MOUNT_ELEV_GRANT
+        jne tes_gr_fail;
+        mov rbx, 2;
+        lea rcx, [rip + _init_caps];
+        mov rax, MOUNT_ELEV_SEED_OFF;
+        add rcx, rax;
+        mov rax, [rip + _tes_seed];
+        cmp rax, rcx;
+        jne tes_gr_fail;
+        mov rbx, 3;
+        mov rax, [rcx + 8];
+        mov rdx, ELVU_BROKER_ENDPOINT;
+        cmp rax, rdx;                    // direction 0 on the broker's endpoint
+        jne tes_gr_fail;
+        mov rax, [rcx + 24];
+        shr rax, 16;
+        cmp rax, 1;                      // direction 1
+        jne tes_gr_fail;
+        mov rbx, 4;
+        call mount_elev_require;
+        cmp rax, 0;
+        jne tes_gr_fail;
+        mov rax, [rip + _tes_requires];
+        cmp rax, 1;
+        jne tes_gr_fail;
+        mov rbx, 5;
+        call mount_elev_release;
+        call mount_elev_require;         // nothing held: no re-check
+        mov rax, [rip + _tes_requires];
+        cmp rax, 1;
+        jne tes_gr_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      tes_gr_fail:
         mov rax, rbx;
         pop rbx;
         ret

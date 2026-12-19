@@ -34,7 +34,7 @@
 format-version:      1
 manifest-schema:     paideia-manifest-pdxsig@1
 package-name:        mount.pdxfs
-package-version:     1.1.1
+package-version:     1.7.0
 package-release:     R90-XREPO-M6-fix22
 package-license:     MIT
 source-repo:         https://github.com/paideia-os/mount.pdxfs
@@ -104,7 +104,7 @@ CHANGELOG.md                       blake3-256 = <BLAKE3-CHANGELOG.md>
 [depends-on]
 libpdx-volume         >= 1.1.0    # v1.1 API surface (LV.M1..M6, #18..#31)
 libpdx-audit          >= 0.2.0    # AuditClient::audit_begin/audit_commit
-libpdx-elevate        >= 1.1.0    # declared; not dispatched (fail-closed stub, see §11.1)
+libpdx-elevate        >= 3.1.0    # ring-3 ElevateUser: elevate_user_request/_require/_release, ELVU_KIND_MOUNT_ROOT
 
 # ---------------------------------------------------------------
 # Substrate contracts — what MUST be present in the runtime for the
@@ -116,7 +116,7 @@ paideia-as-toolchain    >= 0.21.0
 kernel-cap-kind         = KIND_USER (0x190)
 kernel-cap-kind         = KIND_VOLUME (0x1A0)
 kernel-cap-kind         = KIND_PDXFS_MOUNT_TABLE (0x1A5)
-kernel-cap-kind         = KIND_ELEVATE_CHANNEL (0x191)             # placeholder, no broker cap bound
+kernel-cap-kind         = KIND_IPC_ENDPOINT (0x005)                # seeded: elevate broker send + reply receive
 kernel-syscall          = sys_mount (sysno 75)                     # dispatch-unwired as of this release
                           — every non-dry-run legacy invocation
                           observes result_code: ENOSYS until

@@ -240,8 +240,7 @@ module Elevate = structure {
     }
 
   // ==========================================================================
-  // M3-001 (issue #7): mount-point-class table (§4.2) + libpdx-elevate
-  // fail-closed stub
+  // M3-001 (issue #7): mount-point-class table (§4.2) + the elevate hop
   // ==========================================================================
   //
   // This issue's own scope narrows §4.2's five-class table to FOUR
@@ -294,68 +293,9 @@ module Elevate = structure {
   // unreachable today" posture this repo's own `mount_op.pdx` documents
   // for `MOUNT_OP_BACKEND_PDXFS_BLOCK`'s real-mount-path sibling.
   //
-  // ----------------------------------------------------------------------
-  // libpdx-elevate wiring -- fail-closed STUB, mirroring mkfs.pdxfs's own
-  // M3-005 (#12) landing precedent exactly
-  // ----------------------------------------------------------------------
-  //
-  // This issue's own task text describes calling `libpdx-elevate.
-  // elevate_client_acquire` (or "the actual API in libpdx-elevate/src/")
-  // for `MPC_SYSTEM_PATH` / `MPC_CROSS_USER`. A full read of `libpdx-
-  // elevate`'s real, mature (v1.1.0-in-progress) source finds a working
-  // `ElevateClientAcquire::elevate_client_acquire(caps, dur, req_buf,
-  // reply_ep_id, reply_buf, mint_ctx_buf) -> row_id | error` entry point
-  // -- but it REQUIRES the caller to already hold a `KIND_IPC_ENDPOINT`
-  // cap over `svc.elevate-broker` at `mint_ctx_buf`'s `parent_ep_slot`
-  // field, a prerequisite `libpdx-elevate`'s own README is explicit is
-  // "declared by whatever the caller links this library into, not by
-  // libpdx-elevate" itself. This repo's own `caps.decl` (M1 landing,
-  // unchanged since) declares `KIND_ELEVATE_CHANNEL = 0x191` as a
-  // PLACEHOLDER ONLY -- no code path in ANY landing of this repo has
-  // ever bound a real broker-endpoint cap, and no design doc or osarch
-  // coordination point has since minted mount.pdxfs one. Without that
-  // cap there is no honest `mint_ctx_buf.parent_ep_slot` value this file
-  // could fill in -- exactly the gap `mkfs.pdxfs`'s own `src/
-  // elevate_wire.pdx` (M3-005, #12) documents in full, over the
-  // identical library, for the identical reason.
-  //
-  // Rather than fabricate a plausible-looking `elevate_client_acquire`
-  // call against a field this repo cannot honestly populate (which would
-  // look real without being real -- the same trap `mkfs.pdxfs`'s own
-  // `pipe_wire.pdx` documents avoiding for its schema-hash question),
-  // `mount_elev_require_system` below always returns `MOUNT_ELEV_DENY`.
-  // This is this file's own honest, fail-closed answer to "can this
-  // process prove it holds elevation over this mount point": since no
-  // real elevation request can be constructed at all, "cannot prove
-  // GRANT" and "DENY" are the same externally observable outcome.
-  // `main.pdx`'s M3 dispatch therefore ALWAYS takes the `MountRecord::
-  // MR_RESULT_ELEVATION_STUB` exit for `MPC_SYSTEM_PATH` / `MPC_CROSS_
-  // USER` at this landing -- a DISTINCT result_code from M2's own `MR_
-  // RESULT_ELEVATION_REQUIRED` (which meant "this tool refuses to even
-  // try"; `ELEVATION_STUB` means "this tool ran the real classify step
-  // and knows elevation is genuinely required, but the broker hop itself
-  // is unprovisioned" -- a more honest signal for an operator or a
-  // future automated consumer to act on). The `MOUNT_ELEV_GRANT` return
-  // value and the GRANT arm of the caller's dispatch are real, wired
-  // code paths -- not dead code removed for tidiness -- kept so the day
-  // a real broker-endpoint cap exists, only this function's BODY needs
-  // to change to a real `elevate_client_acquire` + `elevate_client_
-  // require` sequence, no caller-side change.
-  //
-  // ----------------------------------------------------------------------
-  // Encoder-gap discipline (unchanged from M1/M2, restated for this
-  // addendum)
-  // ----------------------------------------------------------------------
-  //
-  // No `add reg, [mem]` anywhere. No `test` mnemonic. Reserved-label
-  // discipline: every new branch label in this addendum is prefixed
-  // `mount_elev_`.
-  //
-  // Upstream: design/tooling/volume-tooling-ux.md §4.2 (paideia-os);
-  // paideia-satellites/libpdx-elevate (README.md "API surface" +
-  // "Callers" sections, src/elevate_client_acquire.pdx); mkfs.pdxfs's
-  // own src/elevate_wire.pdx (M3-005, #12 -- the sibling-repo precedent
-  // this addendum's fail-closed posture and write-up structure mirror).
+  // A system-tier or cross-user mount asks svc.elevate-broker for R_MOUNT_ROOT through
+  // libpdx-elevate's ring-3 client (mount_elevate), on the caps PassphraseWire's _init_caps seeds;
+  // MintWire re-checks the grant before the elevated mint and gives it up after.
 
   // --- mount_point_class return values (§4.2, this issue's own
   //     four-bucket scope). ------------------------------------------------
@@ -364,9 +304,14 @@ module Elevate = structure {
   pub let MPC_CROSS_USER   : u64 = 2
   pub let MPC_INVALID      : u64 = 3
 
-  // --- mount_elev_require_system return values. ---------------------------
+  // --- mount_elevate return values. ---------------------------------------
   pub let MOUNT_ELEV_DENY  : u64 = 0
   pub let MOUNT_ELEV_GRANT : u64 = 1
+
+  // The grant (ELVU_GRANT_BYTES). mount_elev_held says one was granted: a lapsed grant clears its
+  // record, so an empty record alone cannot tell "not needed" from "expired".
+  pub let mut mount_elev_grant : [u64; 3] = uninit @align(8)
+  pub let mut mount_elev_held  : u64      = uninit @align(8)
 
   // ==========================================================================
   // mount_point_class(mount_point_ptr) -> u64
@@ -448,30 +393,70 @@ module Elevate = structure {
       }
     }
 
-  // ==========================================================================
-  // mount_elev_require_system(mount_point_ptr, mpc_class) -> u64
-  //     (MOUNT_ELEV_DENY | MOUNT_ELEV_GRANT -- see module header addendum:
-  //     DENY is the only value this landing's body can ever produce)
-  //
-  //   rdi = mount_point_ptr  (unused by this landing's body -- kept as a
-  //                           parameter so a future real
-  //                           elevate_client_acquire call has it
-  //                           available, without an ABI change, since a
-  //                           real call needs it for audit/logging
-  //                           context)
-  //   rsi = mpc_class        (MPC_SYSTEM_PATH or MPC_CROSS_USER,
-  //                           whichever main.pdx's dispatch matched;
-  //                           likewise unused by this landing's body)
-  //
-  // Pure leaf, no branches, no nested call, no push/pop.
-  // ==========================================================================
-  pub let mount_elev_require_system : (u64, u64) -> u64 !{} @{} =
-    fn (mount_point_ptr: u64) (mpc_class: u64) -> unsafe {
-      effects: {}, capabilities: {},
-      justification: "mount.pdxfs.M3-001 (#7): mount_elev_require_system entry point. mount_point_ptr (rdi) and mpc_class (rsi) are accepted but READ BY NOTHING in this landing's body -- see module header addendum for why no real elevate_client_acquire call can be honestly constructed yet (no broker-endpoint cap). `mov rax, 0` (MOUNT_ELEV_DENY) unconditionally; `ret`. Pure leaf -- no push/pop, no `add reg,[mem]`, no `test`.",
+  // mount_elevate() -> MOUNT_ELEV_GRANT, or MOUNT_ELEV_DENY for a refusal or a broker never reached.
+  pub let mount_elevate : () -> u64 !{mem, sysreg} @{cap, sched} =
+    fn () -> unsafe {
+      effects: {mem, sysreg}, capabilities: {cap, sched},
+      justification: "Only the broker's grant lets the elevated mint run; every other answer of the client refuses it, and leaves nothing held.",
       block: {
-        mov rax, 0;                          // MOUNT_ELEV_DENY (fail-closed; see module header)
+        sub rsp, 8;
+        xor rax, rax;
+        mov [rip + mount_elev_held], rax;
+        mov rdi, ELVU_KIND_MOUNT_ROOT;
+        xor rsi, rsi;                        // the kind takes no key
+        mov rdx, ELV_CAP_R_MOUNT;            // the window: ElevateRequest's mount ceiling
+        lea rcx, [rip + _init_caps];
+        mov rax, MOUNT_ELEV_SEED_OFF;
+        add rcx, rax;
+        lea r8, [rip + mount_elev_grant];
+        call elevate_user_request;
+        add rsp, 8;
+        cmp rax, 0;                          // ELVU_OK
+        jne mount_elev_denied;
+        mov rax, 1;                          // MOUNT_ELEV_GRANT
+        mov [rip + mount_elev_held], rax;
         ret;
+      mount_elev_denied:
+        xor rax, rax;                        // MOUNT_ELEV_DENY
+        ret
+      }
+    }
+
+  // mount_elev_require() -> 0 when no grant is held or it is live, else an ELVU_ERR_*.
+  pub let mount_elev_require : () -> u64 !{mem, sysreg} @{} =
+    fn () -> unsafe {
+      effects: {mem, sysreg}, capabilities: {},
+      justification: "The elevated mint's own check: a grant that lapsed since the request refuses here.",
+      block: {
+        mov rax, [rip + mount_elev_held];
+        cmp rax, 0;
+        je  mount_elev_rq_none;
+        sub rsp, 8;
+        lea rdi, [rip + mount_elev_grant];
+        mov rsi, ELVU_KIND_MOUNT_ROOT;
+        xor rdx, rdx;
+        call elevate_user_require;
+        add rsp, 8;
+        ret;
+      mount_elev_rq_none:
+        xor rax, rax;
+        ret
+      }
+    }
+
+  // mount_elev_release() -> (): the mint is done; nothing after it reuses the grant.
+  pub let mount_elev_release : () -> () !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Gives the grant up before its window ends.",
+      block: {
+        sub rsp, 8;
+        lea rdi, [rip + mount_elev_grant];
+        call elevate_user_release;
+        xor rax, rax;
+        mov [rip + mount_elev_held], rax;
+        add rsp, 8;
+        ret
       }
     }
 }

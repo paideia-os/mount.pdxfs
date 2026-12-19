@@ -29,22 +29,11 @@
 #   with -EACCES per the mandatory-narrower-than-decl rule (format
 #   spec §4/§5) rather than let this tool do partial work.
 #
-# - KIND_ELEVATE_CHANNEL is deliberately ABSENT from this decl.
-#   `--force` on system mount-point classes (`/system/**`, `/boot/**`,
-#   `/dev/**`) is expected to route through an on-demand elevate-broker
-#   request per §4.2 of design/tooling/volume-tooling-ux.md (paideia-os
-#   repo) and R90-XREPO.011 policy — the elevate cap is never held
-#   ambiently at exec time, matching the `rm`-pattern the round plan
-#   pins. As of the M6 landing (src/mint_wire.pdx, #22), the real
-#   elevate-cap wire-through (`mint_wire_invoke` -> libpdx-volume's
-#   `vol_kind_mint_elevate`) still sources its elevate_channel_slot
-#   argument from a `.bss` placeholder (`mount_mw_elevate_slot`,
-#   initialised to 0) pending a future boot-time `_init_caps` seeding
-#   hook for standalone CLI tools — every system-tier mount refuses
-#   with `MW_ERR_NO_ELEVATE` until that hook exists. This decl's
-#   absence of KIND_ELEVATE_CHANNEL is therefore still correct: no
-#   code path today expects the exec-time reconciler to hand this
-#   process an ambient elevate cap.
+# - KIND_ELEVATE_CHANNEL is deliberately ABSENT from this decl: elevation
+#   is never ambient. A system-tier or cross-user mount asks svc.elevate-broker
+#   for R_MOUNT_ROOT on demand (src/elevate.pdx, libpdx-elevate's ring-3
+#   client), over the two KIND_IPC_ENDPOINT caps the image seeds in
+#   _init_caps (slots 25/26, reply endpoint 29).
 #
 # - KIND_IPC_ENDPOINT is optional: the semantic-pipe stdout binding
 #   (src/pipe_wire.pdx) is a real call site but presently inert

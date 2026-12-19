@@ -172,12 +172,10 @@ module MountRecord = structure {
   //     MW_ERR_LIBPDX_VK (mint_wire.pdx: vol_kind_mint_elevate returned
   //     a non-zero LPV_VK_* after clearing the refuse-gate) surfaces as
   //     this code. Distinct from MR_RESULT_NO_ELEVATE (16) which is the
-  //     "elevate cap never provisioned" refusal BEFORE the library call,
+  //     "the elevate broker granted nothing" refusal BEFORE the library call,
   //     and distinct from MR_RESULT_NARROW_FAILED (7) which is the
   //     legacy user-tier volume_cap_resolve narrow-failed path -- this
-  //     new code is the elevated system-tier mint's own failure signal,
-  //     wired but unreachable today (the refuse-gate consumes every
-  //     system-tier call until KIND_ELEVATE_CHANNEL cap-seeding lands).
+  //     new code is the elevated system-tier mint's own failure signal.
   pub let MR_RESULT_MINT_FAILED         : u64 = 22
 
   // --- mount.pdxfs.PFS-11 (paideia-os#2578, v1.1.6) addition.

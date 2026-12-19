@@ -32,7 +32,7 @@
 //     cap-slot to its backing block-device cap. v1.1.1 flagged this
 //     as "safe today because mint_wire_invoke's refuse-gate fires on
 //     every reachable input before dev_cap is dereferenced", but the
-//     day `mount_mw_elevate_slot` gets a real seed and the gate stops
+//     day the elevate broker grants and the gate stops
 //     firing, every /system mount would hit a null `dev_cap` inside
 //     `vol_kind_mint_elevate` and fail opaquely.
 //

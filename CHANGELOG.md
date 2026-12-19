@@ -1,5 +1,11 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.7.0 (paideia-os#2797)
+
+- A system-tier or cross-user mount asks svc.elevate-broker for `ELVU_KIND_MOUNT_ROOT` (`Elevate::mount_elevate`, libpdx-elevate 3.1's `elevate_user_request`) on `_init_caps` slots 25/26 (reply endpoint 29); `mint_wire_invoke` re-checks the grant before `vol_kind_mint_elevate`, passes it the broker send cap's slot, and releases the grant on every exit. Anything but a grant is `MR_RESULT_NO_ELEVATE`, as before.
+- Retired: `MintWire::mount_mw_elevate_slot`, `mint_wire_elevate_slot_for_tier`, and the `mount_elev_require_system` stub (now `mount_elevate`).
+- L1: `test_elevate_system` over a stand-in client; `test_pivot` expects five sidecar entries.
+
 ## 1.6.0 (paideia-os#2579)
 
 - `--pivot`: after a successful mount, the volume becomes `/` through paideia-os sysno 153, `root_pivot` (`design/pdxfs/encrypted-root-designation.md`). New result codes `PIVOTED` (29, with `mount_id`) and `PIVOT_REFUSED` (30, exit 3; the volume stays mounted and stderr names the errno).

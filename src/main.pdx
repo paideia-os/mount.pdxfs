@@ -42,7 +42,7 @@
 //      (src/mint_wire.pdx) instead of the M3-era mount_elev_require_
 //      system stub. mint_wire_invoke composes the tier-driven elevate
 //      selection with libpdx-volume's new 3-arg vol_kind_mint_elevate
-//      form: without a KIND_ELEVATE_CHANNEL cap (today's landing) it
+//      form: without the elevate broker's grant it
 //      refuses BEFORE the library call, returning MW_ERR_NO_ELEVATE (1)
 //      -> result_code NO_ELEVATE (16), exit 3. MW_ERR_LIBPDX_VK (2) ->
 //      result_code MINT_FAILED (22), exit 3. MW_OK (0) writes a fresh
@@ -324,21 +324,17 @@ module Main = structure {
         // _volume_table), not on the device (which has no inverse
         // index).
         //
-        // mint_wire_invoke composes the tier-driven elevate selection
-        // with the new 3-arg vol_kind_mint_elevate mint form: when the
-        // process holds no KIND_ELEVATE_CHANNEL cap (today's landing),
-        // it refuses BEFORE the library call and returns MW_ERR_NO_
-        // ELEVATE (1) -- surfaced here as MR_RESULT_NO_ELEVATE (16).
+        // mint_wire_invoke asks the elevate broker for this tier
+        // (Elevate::mount_elevate): anything but a grant refuses BEFORE
+        // the library call and returns MW_ERR_NO_ELEVATE (1) -- surfaced
+        // here as MR_RESULT_NO_ELEVATE (16).
         // On a legal grant, it writes a fresh KIND_VOLUME slot into
         // mount_narrowed_slot (replacing the one volume_cap_resolve
         // wrote above, since mint narrows from the elevated authority
         // instead of just rights-narrowing the user-provided cap) and
         // returns MW_OK; this arm then jumps to mount_main_mount_op.
         //
-        // mount_elev_require_system remains defined in src/elevate.pdx
-        // as a legacy stub -- its M4-002 test driver still references
-        // it. Its production call site stays REMOVED (M6-002 removed
-        // it; PFS-11 keeps the removal).
+
         mov r14, rax;                        // r14 = mpc_class (survives three nested calls; r14 has been dead since Phase 2's ParsedArgv-struct loads completed)
 
         // ---- PFS-11 Step 1: resolve <volume-cap> URI first (was
@@ -387,11 +383,6 @@ module Main = structure {
         // (slot > 256 or kind-zero), or op surface disallowed
         // (INVOKE_UNSUPPORTED). The elevate broker never got called;
         // emit MR_RESULT_DEV_RESOLVER_FAILED (23) and exit 3.
-        // A missing elevate cap is the more basic refusal: report it first.
-        mov rdi, r14;                        // mpc_class
-        call mint_wire_elevate_slot_for_tier;
-        cmp rax, 0;
-        je mount_main_m22_no_elevate;
         mov rdi, r15;
         mov rsi, r12;
         mov rdx, rbx;
@@ -407,8 +398,7 @@ module Main = structure {
         jmp mount_main_exit;
 
       mount_main_m22_no_elevate:
-        // System-tier mount refused because no KIND_ELEVATE_CHANNEL cap
-        // is provisioned for this process (mint_wire.pdx's refuse-gate).
+        // System-tier mount refused: the elevate broker granted nothing (mint_wire.pdx).
         mov rdi, r15;
         mov rsi, r12;
         mov rdx, rbx;
@@ -424,11 +414,7 @@ module Main = structure {
         jmp mount_main_exit;
 
       mount_main_m22_mint_failed:
-        // vol_kind_mint_elevate returned a non-zero LPV_VK_* after the
-        // refuse-gate cleared (unreachable at this landing -- the gate
-        // consumes every system-tier call today -- but wired for the
-        // day cap-seeding installs a real KIND_ELEVATE_CHANNEL slot and
-        // the mint hop itself starts running).
+        // vol_kind_mint_elevate returned a non-zero LPV_VK_* under a live grant.
         mov rdi, r15;
         mov rsi, r12;
         mov rdx, rbx;
