@@ -17,7 +17,8 @@ mount.pdxfs [--ro] [--noexec] [--verbose] [--dry-run] <volume-cap> <mount-point>
 ```
 
 `<volume-cap>` is a `KIND_VOLUME` cap URI (e.g. `cap:volume:0x0002`)
-looked up in the invoker's cap environment. `<mount-point>` is a VFS
+looked up in the invoker's cap environment: the shell keeps its handle N across the exec, at index N of
+this tool's cspace (paideia-os `design/pdxfs/sys-mount-abi.md` §2.6). `<mount-point>` is a VFS
 path where the volume should attach. See
 [`design/architecture.md`](design/architecture.md) for the full
 argv/mount-point-class write-up and

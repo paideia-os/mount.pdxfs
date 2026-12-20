@@ -11,13 +11,12 @@ module PassphraseWire = structure {
   pub let PW_ERR_READ_FAILED    : u64 = 1
   pub let PW_PASSPHRASE_MAX_LEN : u64 = 256
 
-  // CS_VIEW rows (paideia-os loader-seeded-slot-allocation.md): `cap:volume:N` names a row until the shell passes
-  // handles (paideia-os per-task-cspace.md step 5). KSVC_REF entries (paideia-os ksvc.pdx): row 18 sends to keyd
-  // badged UNLOCK, row 24 is KIND_ROOT_PIVOT, row 25 sends to the elevate broker badged 29 (mount's asker id), and
-  // MOUNT_ROOT_VOLUME_ROW is the boot's root volume. Rows 19 and 26 are fresh reply endpoints (EP_FRESH).
-  // lpv_keyd_call reads rows 18-19; Elevate::mount_elevate passes rows 25-26, MOUNT_ELEV_SEED_OFF bytes in.
-  pub let _init_caps_count : u64 = 6
-  pub let _init_caps : [u64; 12] = [
+  // CS_PRIVATE indices, below the ones a shell passes (`cap:volume:N` is the index the shell kept). KSVC_REF
+  // entries (paideia-os ksvc.pdx): 18 sends to keyd badged UNLOCK, 24 is KIND_ROOT_PIVOT, 25 sends to the elevate
+  // broker badged 29 (mount's asker id); 19 and 26 are fresh reply endpoints (EP_FRESH). lpv_keyd_call reads
+  // 18-19; Elevate::mount_elevate passes 25-26, MOUNT_ELEV_SEED_OFF bytes in.
+  pub let _init_caps_count : u64 = 0x10005
+  pub let _init_caps : [u64; 10] = [
     0x0000000A00050012,
     0x8000000000000002,
     0x0000000900050013,
@@ -27,11 +26,8 @@ module PassphraseWire = structure {
     0x0000000A00050019,
     0x8000001D00000005,
     0x000000090005001A,
-    0x000000000001FFFF,
-    0x0000043B01A0001D,
-    0x8000000000000000
+    0x000000000001FFFF
   ]
-  pub let MOUNT_ROOT_VOLUME_ROW : u64 = 29
   pub let MOUNT_ELEV_SEED_OFF : u64 = 48
 
   // keyd's request (LPV_KEYD_REQ_BYTES): the passphrase is read straight into LPV_KEYD_REQ_PASS.
@@ -179,9 +175,25 @@ module PassphraseWire = structure {
         cmp rax, 0;
         je mount_pw_ul_header_fail;
 
+        mov rdi, 5;                          // CSPACE_OP_INFO: keyd binds the key slot to an attached volume only
+        mov rsi, rbx;
+        xor edx, edx;
+        mov rax, 154;                        // cspace_op
+        syscall;
+        lea r11, [rip + mount_pw_req];
+        mov [r11 + 16], rbx;                 // LPV_KEYD_REQ_VOL_SLOT
+        cmp rax, 0;
+        jl  mount_pw_ul_novol;
+        and rax, 0xFFFF;                     // the kind
+        cmp rax, 0x1A0;                      // KIND_VOLUME
+        je  mount_pw_ul_vol;
+      mount_pw_ul_novol:
+        xor eax, eax;
+        mov [r11 + 16], rax;                 // none attached: keyd answers UNBOUND after the unwrap
+      mount_pw_ul_vol:
+        lea r10, [rip + mount_pw_header];
         lea r11, [rip + mount_pw_req];
         mov [r11 + 8], r13;                  // LPV_KEYD_REQ_PASS_LEN
-        mov [r11 + 16], rbx;                 // LPV_KEYD_REQ_VOL_SLOT
         mov rax, [r10 + 8];
         mov [r11 + 24], rax;                 // LPV_KEYD_REQ_UUID = superblock [8, 24)
         mov rax, [r10 + 16];

@@ -1,5 +1,10 @@
 # mount.pdxfs — CHANGELOG
 
+## 2.0.0 (paideia-os per-task-cspace step 6)
+
+- CS_PRIVATE: `cap:volume:N` is index N of this image's cspace, where the shell kept the handle it named (paideia-os sys-mount-abi.md §2.6). The `0x00B0` alias, `MOUNT_ROOT_VOLUME_ROW` and the sidecar's own root-volume entry are gone.
+- UNLOCK attaches the volume only when the index holds a `KIND_VOLUME` (cspace_op INFO); otherwise keyd answers `UNBOUND`.
+
 ## 1.9.0 (paideia-os per-task-cspace step 5)
 
 - `_init_caps` names keyd, the broker and root pivot by `KSVC_REF` (paideia-os ksvc.pdx), and row 29 (`MOUNT_ROOT_VOLUME_ROW`) is its own copy of the root volume; `cap:volume:0x00B0` resolves to it, since slot 176 is kernel-held. Needs libpdx-elevate 5.0.0.

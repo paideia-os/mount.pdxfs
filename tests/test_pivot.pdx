@@ -5,7 +5,7 @@ module TestPivot = structure {
 
   pub let tpv_argv_str0 : [u8; 12] = "mount.pdxfs\0"
   pub let tpv_argv_str1 : [u8; 8]  = "--pivot\0"
-  pub let tpv_argv_str2 : [u8; 18] = "cap:volume:0x00B0\0"
+  pub let tpv_argv_str2 : [u8; 18] = "cap:volume:0x0040\0"
   pub let tpv_argv_str3 : [u8; 7]  = "/tmp/m\0"
 
   pub let mut tpv_argv_vec : [u64; 4] = uninit @align(8)
@@ -51,7 +51,7 @@ module TestPivot = structure {
 
         mov rbx, 3;
         mov rax, [rip + _init_caps_count];
-        cmp rax, 6;                      // keyd's pair, the pivot cap, the elevate broker's pair, the root volume
+        cmp rax, 0x10005;                // CS_PRIVATE: keyd's pair, the pivot cap, the elevate broker's pair
         jne tpv_fail;
         lea r11, [rip + _init_caps];
         mov rax, [r11 + 32];
@@ -62,18 +62,9 @@ module TestPivot = structure {
         and rax, 0xFFFF;
         cmp rax, 18;                     // keyd's send cap stays entry 0
         jne tpv_fail;
-        mov rbx, 4;                      // the pivot right and the root volume come from the kernel's rows
+        mov rbx, 4;                      // the pivot right comes from the kernel's row; the volume from the shell
         mov rax, [r11 + 40];
         mov r10, 0x8000000000000006;     // KSVC_REF | KSVC_ROOT_PIVOT
-        cmp rax, r10;
-        jne tpv_fail;
-        mov rax, [r11 + 80];
-        and rax, 0xFFFF;
-        mov r10, MOUNT_ROOT_VOLUME_ROW;
-        cmp rax, r10;
-        jne tpv_fail;
-        mov rax, [r11 + 88];
-        mov r10, 0x8000000000000000;     // KSVC_REF | KSVC_ROOT_VOLUME
         cmp rax, r10;
         jne tpv_fail;
 
