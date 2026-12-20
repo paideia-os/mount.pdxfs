@@ -127,11 +127,13 @@ module TestElevateSystem = structure {
         jne tes_gr_fail;
         mov rbx, 3;
         mov rax, [rcx + 8];
+        and rax, 0xFFFFFFFF;             // below the badge
         mov rdx, ELVU_BROKER_ENDPOINT;
         cmp rax, rdx;                    // direction 0 on the broker's endpoint
         jne tes_gr_fail;
         mov rax, [rcx + 24];
         shr rax, 16;
+        and rax, 3;
         cmp rax, 1;                      // direction 1
         jne tes_gr_fail;
         mov rbx, 4;

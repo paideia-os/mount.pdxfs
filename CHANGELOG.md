@@ -1,5 +1,10 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.8.0 (paideia-os per-task-cspace step 4)
+
+- keyd's send cap (row 18) carries badge UNLOCK and the broker's (row 25) badge 29; rows 19 and 26 are fresh reply endpoints (EP_FRESH), so no other process shares them. Needs libpdx-volume 1.7.0 and libpdx-elevate 4.0.0 (IPC v2: reply handle and volume travel with the request).
+- Stays CS_VIEW: `cap:volume:N` names a row, which a private cspace has no name for until paideia-os step 5.
+
 ## 1.7.2
 
 - `_start`'s `--snapshot=` path keeps its result code in r14 across `mount_pipe_emit_result`, which clobbers r9, so the exit status follows the code it emitted.

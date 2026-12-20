@@ -34,7 +34,7 @@
 format-version:      1
 manifest-schema:     paideia-manifest-pdxsig@1
 package-name:        mount.pdxfs
-package-version:     1.7.2
+package-version:     1.8.0
 package-release:     R90-XREPO-M6-fix22
 package-license:     MIT
 source-repo:         https://github.com/paideia-os/mount.pdxfs
@@ -102,9 +102,9 @@ CHANGELOG.md                       blake3-256 = <BLAKE3-CHANGELOG.md>
 # ---------------------------------------------------------------
 
 [depends-on]
-libpdx-volume         >= 1.1.0    # v1.1 API surface (LV.M1..M6, #18..#31)
+libpdx-volume         >= 1.7.0    # v1.1 API surface (LV.M1..M6, #18..#31); 1.7.0: keyd IPC v2
 libpdx-audit          >= 0.2.0    # AuditClient::audit_begin/audit_commit
-libpdx-elevate        >= 3.1.0    # ring-3 ElevateUser: elevate_user_request/_require/_release, ELVU_KIND_MOUNT_ROOT
+libpdx-elevate        >= 4.0.0    # ring-3 ElevateUser: elevate_user_request/_require/_release, ELVU_KIND_MOUNT_ROOT
 
 # ---------------------------------------------------------------
 # Substrate contracts — what MUST be present in the runtime for the

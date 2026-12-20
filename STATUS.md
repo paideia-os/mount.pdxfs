@@ -4,9 +4,9 @@
 **Current milestone:** M6 (libpdx-volume v1.1 API adoption) — **landed**;
 PFS-10 end-to-end `sys_mount` ABI adoption (paideia-os#2577) —
 **landed** at v1.1.5
-**Version:** 1.7.2 (the `--snapshot=` exit status survives the emit call; see CHANGELOG)
+**Version:** 1.8.0 (badged keyd and broker caps, fresh reply endpoints, IPC v2; see CHANGELOG)
 
-- Open: keyd's UNLOCK is not bound to the volume it names until per-task cspaces (paideia-os `keyd-protocol.md`).
+- keyd binds UNLOCK to the volume the request carries (paideia-os `keyd-protocol.md`). Open: CS_PRIVATE, since `cap:volume:N` names a row.
 
 **Previous:** 1.1.5 (PFS-10 / paideia-os#2577: adopt frozen path-based
 `sys_mount` ABI + real `PMT_OP_APPEND_ROW` end-to-end — closes the
