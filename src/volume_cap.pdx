@@ -255,6 +255,13 @@ module VolumeCap = structure {
         cmp rax, r10;
         je mount_vc_resolve_bad_uri;
 
+        // paideia-os MBOT_ROOT_VOLUME_CAP_SLOT is kernel-held since paideia-os step 5: this image's own
+        // KSVC_ROOT_VOLUME row stands for it, so `cap:volume:0x00B0` keeps naming the boot's root.
+        cmp rax, 0xB0;                       // VC_BOOT_ROOT_SLOT
+        jne mount_vc_resolve_narrow;
+        mov rax, MOUNT_ROOT_VOLUME_ROW;
+      mount_vc_resolve_narrow:
+
         // ---- Step 2: narrow via libpdx-volume.vol_kind_narrow. -------------
         mov rdi, rax;                        // cap_slot (raw, parsed)
         mov rsi, 0x3;                        // VC_OPS_MOUNT_QUERY

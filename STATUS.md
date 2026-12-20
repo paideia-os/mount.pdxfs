@@ -4,7 +4,7 @@
 **Current milestone:** M6 (libpdx-volume v1.1 API adoption) — **landed**;
 PFS-10 end-to-end `sys_mount` ABI adoption (paideia-os#2577) —
 **landed** at v1.1.5
-**Version:** 1.8.0 (badged keyd and broker caps, fresh reply endpoints, IPC v2; see CHANGELOG)
+**Version:** 1.9.0 (KSVC_REF caps and its own root-volume copy; see CHANGELOG)
 
 - keyd binds UNLOCK to the volume the request carries (paideia-os `keyd-protocol.md`). Open: CS_PRIVATE, since `cap:volume:N` names a row.
 

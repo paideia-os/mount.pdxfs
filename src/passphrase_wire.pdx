@@ -11,24 +11,27 @@ module PassphraseWire = structure {
   pub let PW_ERR_READ_FAILED    : u64 = 1
   pub let PW_PASSPHRASE_MAX_LEN : u64 = 256
 
-  // CS_VIEW rows (paideia-os loader-seeded-slot-allocation.md): `cap:volume:N` names a row, so this image
-  // cannot take a private cspace yet. Row 18 sends to keyd badged UNLOCK; rows 19 and 26 are fresh reply
-  // endpoints (EP_FRESH); row 25 sends to the elevate broker badged 29. lpv_keyd_call reads rows 18-19.
-  // Row 24: KIND_ROOT_PIVOT (0x1E9) with R_ROOT_PIVOT, which paideia-os root_pivot finds by owner (--pivot).
-  // Elevate::mount_elevate passes rows 25-26, MOUNT_ELEV_SEED_OFF bytes in, as libpdx-elevate's seed.
-  pub let _init_caps_count : u64 = 5
-  pub let _init_caps : [u64; 10] = [
+  // CS_VIEW rows (paideia-os loader-seeded-slot-allocation.md): `cap:volume:N` names a row until the shell passes
+  // handles (paideia-os per-task-cspace.md step 5). KSVC_REF entries (paideia-os ksvc.pdx): row 18 sends to keyd
+  // badged UNLOCK, row 24 is KIND_ROOT_PIVOT, row 25 sends to the elevate broker badged 29 (mount's asker id), and
+  // MOUNT_ROOT_VOLUME_ROW is the boot's root volume. Rows 19 and 26 are fresh reply endpoints (EP_FRESH).
+  // lpv_keyd_call reads rows 18-19; Elevate::mount_elevate passes rows 25-26, MOUNT_ELEV_SEED_OFF bytes in.
+  pub let _init_caps_count : u64 = 6
+  pub let _init_caps : [u64; 12] = [
     0x0000000A00050012,
-    0x0000000100000019,
+    0x8000000000000002,
     0x0000000900050013,
     0x000000000001FFFF,
     0x0000000101E90018,
-    0x0000000000000000,
+    0x8000000000000006,
     0x0000000A00050019,
-    0x0000001D00000010,
+    0x8000001D00000005,
     0x000000090005001A,
-    0x000000000001FFFF
+    0x000000000001FFFF,
+    0x0000043B01A0001D,
+    0x8000000000000000
   ]
+  pub let MOUNT_ROOT_VOLUME_ROW : u64 = 29
   pub let MOUNT_ELEV_SEED_OFF : u64 = 48
 
   // keyd's request (LPV_KEYD_REQ_BYTES): the passphrase is read straight into LPV_KEYD_REQ_PASS.

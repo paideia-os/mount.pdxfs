@@ -51,7 +51,7 @@ module TestPivot = structure {
 
         mov rbx, 3;
         mov rax, [rip + _init_caps_count];
-        cmp rax, 5;                      // keyd's pair, the pivot cap, the elevate broker's pair
+        cmp rax, 6;                      // keyd's pair, the pivot cap, the elevate broker's pair, the root volume
         jne tpv_fail;
         lea r11, [rip + _init_caps];
         mov rax, [r11 + 32];
@@ -61,6 +61,20 @@ module TestPivot = structure {
         mov rax, [r11 + 0];
         and rax, 0xFFFF;
         cmp rax, 18;                     // keyd's send cap stays entry 0
+        jne tpv_fail;
+        mov rbx, 4;                      // the pivot right and the root volume come from the kernel's rows
+        mov rax, [r11 + 40];
+        mov r10, 0x8000000000000006;     // KSVC_REF | KSVC_ROOT_PIVOT
+        cmp rax, r10;
+        jne tpv_fail;
+        mov rax, [r11 + 80];
+        and rax, 0xFFFF;
+        mov r10, MOUNT_ROOT_VOLUME_ROW;
+        cmp rax, r10;
+        jne tpv_fail;
+        mov rax, [r11 + 88];
+        mov r10, 0x8000000000000000;     // KSVC_REF | KSVC_ROOT_VOLUME
+        cmp rax, r10;
         jne tpv_fail;
 
         xor eax, eax;

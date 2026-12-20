@@ -80,7 +80,7 @@ plus the six M6 codes 16..21 plus `MINT_FAILED = 22` added at
   wire.pdx`), one shared `audit_id` per invocation. The kernel-side
   audit-journal broker dispatch is confirmed stubbed, so every call may
   no-op at the daemon today.
-- **`libpdx-elevate`** (>= 4.0.0) — its ring-3 `ElevateUser`:
+- **`libpdx-elevate`** (>= 5.0.0) — its ring-3 `ElevateUser`:
   `src/elevate.pdx`'s `mount_elevate` asks svc.elevate-broker for
   `ELVU_KIND_MOUNT_ROOT` on the broker caps `_init_caps` seeds, before a
   system-tier mint.

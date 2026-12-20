@@ -1,5 +1,10 @@
 # mount.pdxfs — CHANGELOG
 
+## 1.9.0 (paideia-os per-task-cspace step 5)
+
+- `_init_caps` names keyd, the broker and root pivot by `KSVC_REF` (paideia-os ksvc.pdx), and row 29 (`MOUNT_ROOT_VOLUME_ROW`) is its own copy of the root volume; `cap:volume:0x00B0` resolves to it, since slot 176 is kernel-held. Needs libpdx-elevate 5.0.0.
+- Stays CS_VIEW until the shell passes handles at exec (paideia-os per-task-cspace.md §Kernel-held caps).
+
 ## 1.8.0 (paideia-os per-task-cspace step 4)
 
 - keyd's send cap (row 18) carries badge UNLOCK and the broker's (row 25) badge 29; rows 19 and 26 are fresh reply endpoints (EP_FRESH), so no other process shares them. Needs libpdx-volume 1.7.0 and libpdx-elevate 4.0.0 (IPC v2: reply handle and volume travel with the request).

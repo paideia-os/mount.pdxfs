@@ -128,8 +128,8 @@ module TestElevateSystem = structure {
         mov rbx, 3;
         mov rax, [rcx + 8];
         and rax, 0xFFFFFFFF;             // below the badge
-        mov rdx, ELVU_BROKER_ENDPOINT;
-        cmp rax, rdx;                    // direction 0 on the broker's endpoint
+        mov rdx, ELVU_BROKER_KSVC;
+        cmp rax, rdx;                    // KSVC_ELEVATE_SEND under KSVC_REF
         jne tes_gr_fail;
         mov rax, [rcx + 24];
         shr rax, 16;
