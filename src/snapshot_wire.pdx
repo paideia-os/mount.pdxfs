@@ -22,17 +22,10 @@
 // Kernel-side gaps this module documents and works around
 // ----------------------------------------------------------------------
 //
-//   KERNEL GAP #A: KIND_VOLUME_SNAPSHOT (0x1A1) is a libpdx-volume-side
-//     ordinal but has no matching kernel-side cap kind at any landing
-//     of paideia-os monorepo as of R90-XREPO wave. libpdx-volume's own
-//     `vol_snapshot_mint` / `pdxb_snap_create` are documented stubs
-//     returning LPV_SNAP_ERR_NOT_IMPLEMENTED (0x0701) until that lands.
-//     A "snap-mount" syscall (analogous to sys_mount but taking a
-//     KIND_VOLUME_SNAPSHOT slot instead of a KIND_VOLUME slot, and
-//     stamping the resulting mount table row with `snap_id` and the
-//     read-only flag) does not exist either. This module's
-//     `snapshot_wire_mount` therefore always returns
-//     SW_ERR_KERNEL_NOT_IMPL until both land.
+//   KERNEL GAP #A: KIND_VOLUME_SNAPSHOT is a kernel kind (KernelIface),
+//     but no syscall mounts one read-only, and libpdx-volume's
+//     `vol_snapshot_mint` / `pdxb_snap_create` are still stubs. So
+//     `snapshot_wire_mount` always returns SW_ERR_KERNEL_NOT_IMPL.
 //
 //   KERNEL GAP #B (PARTIALLY RESOLVED, 2026-10-11): the libpdx-volume-
 //     side `snap_chain_walk` stub landed real at libpdx-volume v1.1.7
@@ -42,8 +35,8 @@
 //     via an externally provided block-read authority
 //     `lpv_bc_read(lba, out_ptr) -> u64`. The block-read authority
 //     ITSELF is not yet wired to a real KIND_BLOCK_CACHE kernel shim
-//     (the kernel-side cap kind + BC_OP_READ handler do not exist
-//     in paideia-os as of this wave). `src/bc_read_stub.pdx` provides
+//     (the kernel's KIND_BLOCK_CACHE has no BC_OP_READ op).
+//     `src/bc_read_stub.pdx` provides
 //     a user-space `lpv_bc_read` stub that returns
 //     BC_READ_ERR_NO_SHIM (0xFFFFFFFFFFFFFFFD) for every call; the
 //     walker maps that to LPV_SNAP_ERR_READ (0x0B01), which this

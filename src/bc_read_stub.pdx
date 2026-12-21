@@ -18,9 +18,9 @@
 // `lpv_bc_read` is an UNRESOLVED extern in libpdx-volume's own
 // `vol_snapshot.o` -- preserving its "zero cap-invoke syscalls in the
 // own call graph" discipline. The intended real-world provider is a
-// thin shim over KIND_BLOCK_CACHE's BC_OP_READ cap-invoke op; the
-// kernel-side cap kind + op dispatcher do not yet exist in the
-// paideia-os tree (KERNEL GAP #B in the earlier `snapshot_wire.pdx`
+// thin shim over a KIND_BLOCK_CACHE BC_OP_READ cap-invoke op; the
+// kernel's KIND_BLOCK_CACHE has no such op yet
+// (KERNEL GAP #B in the earlier `snapshot_wire.pdx`
 // module header -- which this file documents as PARTIALLY resolved:
 // the walker body landed, the block-cache shim did not).
 //

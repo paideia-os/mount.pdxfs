@@ -1,5 +1,9 @@
 # mount.pdxfs — CHANGELOG
 
+## 2.0.1
+
+- Comments only: `KIND_VOLUME_SNAPSHOT` is the kernel's 0x1B3 (0x1A1 is `KIND_BLOCK_CACHE`); the open gap is that no syscall mounts a snapshot. No code change.
+
 ## 2.0.0 (paideia-os per-task-cspace step 6)
 
 - CS_PRIVATE: `cap:volume:N` is index N of this image's cspace, where the shell kept the handle it named (paideia-os sys-mount-abi.md §2.6). The `0x00B0` alias, `MOUNT_ROOT_VOLUME_ROW` and the sidecar's own root-volume entry are gone.

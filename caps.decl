@@ -59,18 +59,15 @@
 #   passphrase_wire, quota_wire, snapshot_wire) for libpdx-volume
 #   v1.1.0's `--all` / `--snapshot=` / `--snapshot-list` /
 #   `--passphrase-fd=` dispatches. No new KIND is CONSUMED by this
-#   repo at M6 — three prospective kernel-side kinds surface as
-#   documented gaps but are NOT declared above (no landed kernel
-#   ordinal for any of them yet):
-#     - KIND_VOLUME_SNAPSHOT (libpdx-volume-side ordinal 0x1A1, no
-#       kernel-side match; snapshot_wire.pdx refuses SNAPSHOT_NOT_IMPL)
+#   repo at M6 — three kinds surface as documented gaps but are NOT
+#   declared above, since nothing this repo invokes holds one:
+#     - KIND_VOLUME_SNAPSHOT (a kernel kind, but no syscall mounts one;
+#       snapshot_wire.pdx refuses SNAPSHOT_NOT_IMPL)
 #     - KIND_DEK (keyd seals it against this image's volume cap; mount.pdxfs
 #       holds no KIND_DEK cap, paideia-os design/pdxfs/keyd-protocol.md)
 #     - KIND_PDXFS_QUOTA (aspirational; quota_wire.pdx's install
 #       helper is a documented no-op stub)
-#   These will be added to this decl once their kernel-side ordinals
-#   land; nothing this repo emits or invokes today depends on any of
-#   them.
+#   Each is added here once mount.pdxfs invokes it.
 #
 # - This decl is a signed input listed in release/manifest.pdxsig.txt
 #   [artifacts.source] (`caps.decl blake3-256 = <BLAKE3-caps.decl>`);
